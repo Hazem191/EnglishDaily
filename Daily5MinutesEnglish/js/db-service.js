@@ -36,7 +36,7 @@ const defaultData = {
                 email: "REDACTED",
                 // plain-text kept here only as a fallback for first login;
                 // it will be auto-upgraded to a hash on first successful sign-in
-                password: "123456@Ha",
+                password: "REDACTED@2003",
                 role: "teacher"
             }
         },
@@ -256,7 +256,7 @@ function _ensureSeedAccounts(data) {
         data.users.admins['admin-main'] = {
             id: 'admin-main', name: 'Admin',
             email: 'REDACTED',
-            password: '123456@Ha',   // auto-upgraded to hash on first login
+            password: 'REDACTED@2003',   // auto-upgraded to hash on first login
             role: 'teacher'
         };
     }
