@@ -1,0 +1,14 @@
+{
+  "users": {
+    "admins": {},
+    "students": {}
+  },
+  "questions": {},
+  "dailyResults": {},
+  "config": {
+    "quizSize": 5,
+    "currentExamDate": null,
+    "currentExamQuestions": [],
+    "examSeed": null
+  }
+}
