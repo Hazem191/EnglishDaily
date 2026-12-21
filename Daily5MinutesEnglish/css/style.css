@@ -884,12 +884,22 @@ button {
   font-weight: 600;
 }
 
+.btn-nowrap {
+  white-space: nowrap;
+}
+
 /* ---------- Toast Notifications ---------- */
 .toast-container {
   position: fixed;
   bottom: 24px;
   right: 24px;
   z-index: 2000;
+  pointer-events: none;
+}
+
+[dir="rtl"] .toast-container {
+  right: auto;
+  left: 24px;
 }
 
 .hidden {
@@ -943,28 +953,49 @@ button {
   color: var(--primary);
 }
 
-/* ---------- Password Toggle ---------- */
+/* ---------- Password reveal button ---------- */
+.pass-wrapper {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+/* The button sits at the leading edge, so the field keeps clear space for it
+   on that same side: right in Arabic, left in English. */
+[dir="rtl"] .pass-wrapper .form-input { padding-right: 56px; }
+[dir="ltr"] .pass-wrapper .form-input { padding-left: 56px; }
+
 .pass-toggle {
   position: absolute;
-  right: 12px;
+  inset-inline-start: 6px;
   top: 50%;
   transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
   background: none;
-  border: none;
+  border: 0;
+  border-radius: 10px;
+  color: var(--text-dim);
   cursor: pointer;
-  font-size: 1.2rem;
-  opacity: 0.6;
-  transition: 0.3s;
   z-index: 10;
+  transition: color 0.2s ease, background-color 0.2s ease;
 }
 
-[dir="rtl"] .pass-toggle {
-  right: auto;
-  left: 12px;
+.pass-toggle:hover,
+.pass-toggle:focus-visible {
+  color: var(--primary);
+  background: rgba(var(--primary-rgb), 0.12);
 }
 
-.pass-toggle:hover {
-  opacity: 1;
+.pass-toggle svg {
+  display: block;
+  width: 20px;
+  height: 20px;
 }
 
 /* ---------- Theme & Lang Toggles ---------- */
@@ -1011,6 +1042,10 @@ button {
 
 [dir="rtl"] .auth-card {
   text-align: right;
+}
+
+.toast-container .toast {
+  display: flex;
 }
 
 .toast {
@@ -1341,34 +1376,6 @@ button {
 }
 
 /* ---------- Added Enhancements ---------- */
-.pass-wrapper {
-  position: relative;
-  display: block;
-  width: 100%;
-}
-
-.pass-toggle {
-  position: absolute;
-  inset-inline-end: 15px;
-  top: 50%;
-  transform: translateY(-50%);
-  background: none !important;
-  border: none !important;
-  font-size: 1.1rem;
-  opacity: 0.5;
-  transition: 0.3s;
-  z-index: 10;
-  padding: 0 !important;
-  color: var(--text-dim);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.pass-toggle:hover {
-  opacity: 1;
-  color: var(--primary);
-}
 
 .back-link {
   color: var(--text-dim);
@@ -2294,4 +2301,1368 @@ body.lang-ar {
 
 .teacher-fix {
   color: red;
+}
+/* ==========================================================================
+   FIX PASS
+   Missing components, palette consistency, RTL details, small screens.
+   These rules come last on purpose: several components were defined twice
+   earlier in this file with a leftover indigo/blue palette.
+   ========================================================================== */
+
+:root {
+  --chart-1: #2d6a4f;
+  --chart-2: #52b788;
+  --chart-3: #bc6c25;
+  --chart-4: #95d5b2;
+  --chart-5: #7a847c;
+  --success: #15803d;
+  --danger: #b91c1c;
+  --warning: #b45309;
+  --tint-primary: rgba(45, 106, 79, 0.12);
+  --tint-primary-soft: rgba(45, 106, 79, 0.06);
+  --tint-danger: rgba(185, 28, 28, 0.10);
+}
+
+[data-theme="light"] {
+  --tint-primary: rgba(45, 106, 79, 0.10);
+  --tint-primary-soft: rgba(45, 106, 79, 0.05);
+}
+
+/* ---------- Brand mark ---------- */
+.brand-logo-full {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  border-radius: 10px;
+}
+
+/* ---------- Quiz card actions (were stacking vertically) ---------- */
+.quiz-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 28px;
+}
+
+.quiz-actions > div {
+  flex: 1 1 auto;
+  min-width: 80px;
+}
+
+.quiz-actions .btn {
+  flex: 0 0 auto;
+}
+
+.option-text {
+  flex: 1;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.quiz-option.selected {
+  background: var(--tint-primary);
+  border-color: var(--primary);
+  box-shadow: 0 0 0 4px var(--tint-primary-soft);
+}
+
+.quiz-option:hover {
+  background: var(--tint-primary-soft);
+}
+
+/* ---------- Leaderboard ---------- */
+.student-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.student-avatar {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+  color: #fff;
+  background: var(--primary);
+}
+
+.rank-number {
+  font-weight: 800;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.score-badge {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--tint-primary);
+  color: var(--primary);
+  font-weight: 800;
+  direction: ltr;
+}
+
+.podium-name {
+  font-weight: 700;
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+
+.podium-score {
+  color: var(--primary);
+  font-weight: 700;
+  direction: ltr;
+}
+
+.leaderboard-table th {
+  background: var(--bg-input);
+  text-align: start;
+}
+
+.leaderboard-table td {
+  text-align: start;
+}
+
+.highlight {
+  background: var(--tint-primary-soft);
+}
+
+/* ---------- Tags: palette + the types that had no style ---------- */
+.tag {
+  background: var(--tint-primary);
+  color: var(--primary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tag.type-vocabulary { color: #9a5b00; background: rgba(188, 108, 37, 0.16); }
+.tag.type-grammar { color: #1f6f52; background: rgba(45, 106, 79, 0.16); }
+.tag.type-sentence-ordering { color: #155e75; background: rgba(21, 94, 117, 0.14); }
+.tag.type-multiple-choice { color: #5b4a9e; background: rgba(91, 74, 158, 0.14); }
+.tag.type-error-correction { color: #9a3412; background: rgba(154, 52, 18, 0.14); }
+
+[data-theme="dark"] .tag.type-vocabulary { color: #f0b775; }
+[data-theme="dark"] .tag.type-grammar { color: #86d3ad; }
+[data-theme="dark"] .tag.type-sentence-ordering { color: #7dd3fc; }
+[data-theme="dark"] .tag.type-multiple-choice { color: #c4b5fd; }
+[data-theme="dark"] .tag.type-error-correction { color: #fdba74; }
+
+/* ---------- Bootstrap defaults that leak a blue palette ---------- */
+.badge.bg-primary {
+  background: var(--primary) !important;
+  color: #fff !important;
+}
+
+a.text-primary {
+  color: var(--primary) !important;
+}
+
+.text-danger {
+  color: var(--danger) !important;
+}
+
+/* ---------- Missing utility states ---------- */
+.pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+  animation: pulse-ring 2s infinite;
+}
+
+.fade-in {
+  animation: fadeIn 0.3s ease both;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+.text-dim {
+  color: var(--text-dim);
+}
+
+.quiz-review {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.empty-state {
+  padding: 48px 24px;
+  text-align: center;
+  color: var(--text-dim);
+}
+
+.empty-state .empty-icon {
+  font-size: 2rem;
+  margin-bottom: 12px;
+  opacity: 0.7;
+}
+
+/* ---------- RTL details ---------- */
+[dir="rtl"] .quiz-option,
+[dir="rtl"] .question-text,
+[dir="rtl"] .quiz-review {
+  text-align: right;
+}
+
+[dir="rtl"] .attendance-row,
+[dir="rtl"] .question-item {
+  text-align: right;
+}
+
+[dir="rtl"] .score-badge,
+[dir="rtl"] .podium-score {
+  direction: ltr;
+}
+
+/* ---------- Phone screens ---------- */
+@media (max-width: 576px) {
+  /* Keep the one link that matters reachable; the brand already goes home. */
+  .nav-link {
+    display: none;
+  }
+
+  .nav-link[data-en="Rankings"],
+  .nav-link[data-ar="الترتيب"] {
+    display: inline-flex;
+    font-size: 0.8rem;
+  }
+
+  .quiz-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .quiz-actions .btn {
+    width: 100%;
+  }
+
+  .quiz-actions > div {
+    order: -1;
+    text-align: center;
+  }
+
+  .quiz-card {
+    padding: 24px 18px;
+  }
+
+  .leaderboard-table th,
+  .leaderboard-table td {
+    padding: 12px 10px;
+    font-size: 0.85rem;
+  }
+
+  .student-avatar {
+    width: 32px;
+    height: 32px;
+    flex-basis: 32px;
+    font-size: 0.7rem;
+  }
+}
+
+/* Result marks: plain glyphs in the palette instead of emoji, which render as
+   empty boxes on some devices and carry no meaning for colour-blind users. */
+.q-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+}
+
+.q-mark svg {
+  display: block;
+}
+
+.q-mark-ok {
+  color: var(--success);
+}
+
+.q-mark-no {
+  color: var(--danger);
+}
+
+.empty-mark {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 16px;
+  border-radius: 16px;
+  background: var(--tint-primary);
+  color: var(--primary);
+  font-weight: 800;
+  font-size: 1.6rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.done-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 16px;
+  border-radius: 50%;
+  background: var(--tint-primary);
+  color: var(--primary);
+}
+
+.done-mark svg {
+  width: 26px;
+  height: 26px;
+}
+
+@media (max-width: 576px) {
+  .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .stats-card .value {
+    font-size: 1.6rem;
+  }
+}
+
+@media (max-width: 576px) {
+  /* Keep all three podium cards on one screen. */
+  .podium {
+    gap: 10px;
+    margin-bottom: 40px;
+  }
+
+  .podium-card {
+    padding: 16px 10px;
+    max-width: none;
+  }
+
+  .podium-avatar {
+    width: 44px;
+    height: 44px;
+    font-size: 0.9rem;
+    margin-bottom: 8px;
+  }
+
+  .podium-rank {
+    font-size: 1.1rem;
+    margin-bottom: 6px;
+  }
+
+  .podium-name {
+    font-size: 0.9rem;
+  }
+
+  .podium-score {
+    font-size: 0.8rem;
+  }
+}
+
+/* The teacher's student table kept a grey header from an earlier theme. */
+.students-table th {
+  background: var(--bg-input);
+  color: var(--text-dim);
+  text-align: start;
+}
+
+.students-table td {
+  text-align: start;
+}
+
+[data-theme="light"] .students-table th {
+  background: rgba(45, 106, 79, 0.08);
+}
+
+/* ==========================================================================
+   ARABIC PRESENTATION
+   Arabic needs its own font stack, looser line height (diacritics and
+   ascenders collide at 1.55), and no letter-spacing: spacing breaks the
+   joined script. Latin runs inside Arabic lines (emails, links) are isolated
+   so they cannot flip the line direction.
+   ========================================================================== */
+
+[dir="rtl"] body,
+body.lang-ar {
+  font-family: "Segoe UI", Tahoma, "Noto Naskh Arabic", "Noto Sans Arabic", "Geeza Pro", "Arial", system-ui, sans-serif;
+  line-height: 1.8;
+}
+
+[dir="rtl"] h1,
+[dir="rtl"] h2,
+[dir="rtl"] h3,
+[dir="rtl"] .hero-title,
+[dir="rtl"] .question-text {
+  line-height: 1.45;
+}
+
+/* Letter-spacing and uppercase are Latin typography; both damage Arabic. */
+[dir="rtl"] .tag,
+[dir="rtl"] .stats-card .label,
+[dir="rtl"] .form-label,
+[dir="rtl"] .hero-eyebrow,
+[dir="rtl"] .attendance-pill,
+[dir="rtl"] .side-nav-btn,
+[dir="rtl"] .tab-btn,
+[dir="rtl"] .auth-tab {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Buttons and pills must wrap instead of clipping longer Arabic labels. */
+.btn,
+.tag,
+.attendance-pill,
+.side-nav-btn,
+.tab-btn {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.btn {
+  line-height: 1.35;
+}
+
+/* Latin runs (emails, links, ids) stay left-to-right inside an Arabic line. */
+.ltr-inline,
+[dir="rtl"] .email-cell {
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline-block;
+}
+
+/* Form fields and tables align to the reading edge in both directions. */
+[dir="rtl"] .form-input,
+[dir="rtl"] .form-select,
+[dir="rtl"] textarea {
+  text-align: right;
+}
+
+[dir="rtl"] input[type="email"],
+[dir="rtl"] input[type="password"] {
+  direction: ltr;
+  text-align: right;
+}
+
+[dir="rtl"] .leaderboard-table th,
+[dir="rtl"] .leaderboard-table td,
+[dir="rtl"] .students-table th,
+[dir="rtl"] .students-table td {
+  text-align: right;
+}
+
+[dir="rtl"] .attendance-row > div {
+  text-align: right;
+}
+
+/* The unit now carries the language, so no forced LTR direction. */
+.score-badge,
+.podium-score {
+  direction: inherit;
+}
+
+[dir="rtl"] .score-badge,
+[dir="rtl"] .podium-score {
+  direction: rtl;
+}
+
+/* Numbers stay Latin digits and keep their own order next to Arabic text. */
+[dir="rtl"] .stats-card .value,
+[dir="rtl"] .quiz-timer,
+[dir="rtl"] #q-counter {
+  unicode-bidi: isolate;
+}
+
+/* Quiz content is English even when the interface is Arabic: isolate it so the
+   bidi algorithm cannot reverse the sentence or move the question mark. */
+[dir="rtl"] .question-text,
+[dir="rtl"] .quiz-option,
+[dir="rtl"] .review-q {
+  direction: ltr;
+  text-align: left;
+  unicode-bidi: isolate;
+}
+
+[dir="rtl"] .quiz-option {
+  justify-content: flex-start;
+  flex-direction: row;
+}
+
+/* Numeric runs (counters, timers, scores) keep their own order. */
+#q-counter,
+.quiz-timer,
+.score-fraction {
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline-block;
+}
+
+/* English content inside Arabic pages (question text, options, answers). */
+[dir="rtl"] .en-text {
+  direction: ltr;
+  text-align: left;
+  unicode-bidi: isolate;
+  display: inline-block;
+}
+
+
+/* ── Change-password form message ─────────────────────────────────────── */
+.form-message {
+  margin-top: 0.75rem;
+  min-height: 1.25rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.form-message.is-ok { color: #3ddc97; }
+.form-message.is-error { color: #ff6b6b; }
+[dir="rtl"] .form-message { text-align: right; }
+
+/* ==========================================================================
+   RTL COMPLETION PASS
+   The page flips at the root, so anything with a physical side (a Bootstrap
+   margin, a left-aligned block, a floated control) has to be mirrored here.
+   ========================================================================== */
+
+[dir="rtl"] body { text-align: right; }
+
+[dir="rtl"] .hero,
+[dir="rtl"] .side-nav-btn,
+[dir="rtl"] .feature-card,
+[dir="rtl"] .attendance-row,
+[dir="rtl"] .question-item,
+[dir="rtl"] .stats-card { text-align: right; }
+
+/* Bootstrap 5 ships physical utilities in the LTR stylesheet we load, so the
+   start/end helpers have to be mirrored by hand when the page is RTL. */
+[dir="rtl"] .ms-1 { margin-right: 0.25rem !important; margin-left: 0 !important; }
+[dir="rtl"] .ms-2 { margin-right: 0.5rem !important; margin-left: 0 !important; }
+[dir="rtl"] .ms-3 { margin-right: 1rem !important; margin-left: 0 !important; }
+[dir="rtl"] .ms-4 { margin-right: 1.5rem !important; margin-left: 0 !important; }
+[dir="rtl"] .me-1 { margin-left: 0.25rem !important; margin-right: 0 !important; }
+[dir="rtl"] .me-2 { margin-left: 0.5rem !important; margin-right: 0 !important; }
+[dir="rtl"] .me-3 { margin-left: 1rem !important; margin-right: 0 !important; }
+[dir="rtl"] .me-4 { margin-left: 1.5rem !important; margin-right: 0 !important; }
+[dir="rtl"] .ps-1, [dir="rtl"] .ps-2, [dir="rtl"] .ps-3, [dir="rtl"] .ps-4 { padding-left: 0 !important; }
+[dir="rtl"] .ps-1 { padding-right: 0.25rem !important; }
+[dir="rtl"] .ps-2 { padding-right: 0.5rem !important; }
+[dir="rtl"] .ps-3 { padding-right: 1rem !important; }
+[dir="rtl"] .ps-4 { padding-right: 1.5rem !important; }
+[dir="rtl"] .pe-1, [dir="rtl"] .pe-2, [dir="rtl"] .pe-3, [dir="rtl"] .pe-4 { padding-right: 0 !important; }
+[dir="rtl"] .pe-1 { padding-left: 0.25rem !important; }
+[dir="rtl"] .pe-2 { padding-left: 0.5rem !important; }
+[dir="rtl"] .pe-3 { padding-left: 1rem !important; }
+[dir="rtl"] .pe-4 { padding-left: 1.5rem !important; }
+[dir="rtl"] .text-start { text-align: right !important; }
+[dir="rtl"] .text-end { text-align: left !important; }
+[dir="rtl"] .float-start { float: right !important; }
+[dir="rtl"] .float-end { float: left !important; }
+[dir="rtl"] .form-check-input { float: right; margin-left: 0.5em; margin-right: 0; }
+[dir="rtl"] .form-check { padding-right: 1.5em; padding-left: 0; }
+
+/* Latin-typed fields keep a left-to-right caret even on an Arabic page. */
+[dir="rtl"] input[type="email"],
+[dir="rtl"] input[type="password"],
+[dir="rtl"] input[type="tel"],
+[dir="rtl"] input[type="url"],
+[dir="rtl"] .ltr-field { direction: ltr; text-align: left; }
+
+/* Arabic placeholder text inside those fields reads right-to-left. */
+[dir="rtl"] input::placeholder,
+[dir="rtl"] textarea::placeholder { direction: rtl; text-align: right; }
+
+[dir="rtl"] .back-link { direction: rtl; }
+[dir="rtl"] .feature-num,
+[dir="rtl"] .preview-q-index { text-align: right; }
+
+/* ── Teacher exam preview (read-only) ─────────────────────────────────── */
+.preview-question {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+  margin-bottom: 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.preview-q-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.preview-q-index { font-weight: 700; color: var(--text-dim); font-size: 0.9rem; }
+.preview-q-text { font-size: 1rem; font-weight: 600; margin-bottom: 12px; }
+.preview-options { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.preview-options li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  font-size: 0.92rem;
+}
+.preview-options li.is-correct { border-color: #3ddc97; background: rgba(61, 220, 151, 0.10); }
+.preview-answer-tag { font-size: 0.75rem; font-weight: 700; color: #3ddc97; white-space: nowrap; }
+[dir="rtl"] .preview-q-text,
+[dir="rtl"] .preview-options li { direction: ltr; text-align: left; }
+[dir="rtl"] .preview-options li { flex-direction: row; }
+[dir="rtl"] .preview-q-head { direction: rtl; }
+
+/* ── Teacher welcome line ─────────────────────────────────────────────── */
+.teacher-welcome {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--primary);
+  margin-bottom: 6px;
+  line-height: 1.7;
+}
+[dir="rtl"] .teacher-welcome { text-align: right; }
+
+/* ── Pre-exam preparation screen ──────────────────────────────────────── */
+.prep-card { max-width: 520px; margin: 0 auto; padding: 32px 24px; }
+.prep-title { font-size: 1.5rem; margin-bottom: 8px; text-align: center; }
+.prep-sub { font-size: 0.9rem; margin-bottom: 24px; text-align: center; }
+.prep-list { list-style: none; margin: 0 0 24px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.prep-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-size: 1rem;
+  font-weight: 600;
+  background: var(--bg-card);
+  transition: border-color 0.2s, background 0.2s;
+}
+.prep-item:hover { border-color: var(--primary); }
+.prep-item input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--primary);
+  flex: 0 0 auto;
+  cursor: pointer;
+}
+.prep-item:has(input:checked) { border-color: var(--primary); background: rgba(61, 220, 151, 0.08); }
+.prep-item span { line-height: 1.6; }
+[dir="rtl"] .prep-item { flex-direction: row; }
+[dir="rtl"] .prep-item span { text-align: right; }
+#prep-start { min-height: 52px; font-size: 1rem; }
+#prep-start:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ── Question instruction vs English material ─────────────────────────── */
+.q-instruction {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-dim);
+  margin-bottom: 10px;
+  text-align: inherit;
+}
+[dir="rtl"] .q-instruction { text-align: right; }
+.q-material {
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--text-main);
+  line-height: 1.6;
+  margin-bottom: 4px;
+}
+
+/* ── Per-student review ───────────────────────────────────────────────── */
+.review-dates { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.review-date {
+  display: flex; flex-direction: column; gap: 2px; align-items: center;
+  padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--bg-card); color: var(--text-dim); font-size: 0.8rem; cursor: pointer;
+}
+.review-date.active { border-color: var(--primary); color: var(--text-main); }
+.review-date-score { font-weight: 700; color: var(--primary); }
+.review-summary { margin-bottom: 16px; }
+.review-cats { display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; }
+.review-cat-head { display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 4px; }
+.review-cat-bar { height: 6px; border-radius: 4px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.review-cat-bar > span { display: block; height: 100%; background: var(--primary); }
+.review-questions { display: flex; flex-direction: column; gap: 12px; }
+.review-q-row { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 16px; }
+.review-q-row.is-bad { border-color: rgba(255,107,107,0.5); }
+.review-q-row.is-ok { border-color: rgba(61,220,151,0.35); }
+.review-q-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+.review-q-mark { font-size: 0.8rem; font-weight: 700; }
+.review-q-row.is-ok .review-q-mark { color: #3ddc97; }
+.review-q-row.is-bad .review-q-mark { color: #ff6b6b; }
+.review-q-text { font-weight: 600; margin-bottom: 8px; }
+.review-q-line { display: flex; gap: 10px; align-items: baseline; font-size: 0.9rem; margin-top: 4px; }
+.review-q-label { color: var(--text-dim); min-width: 70px; }
+.review-ok { color: #3ddc97; }
+.review-bad { color: #ff6b6b; }
+[dir="rtl"] .review-q-line { flex-direction: row; }
+[dir="rtl"] .review-q-text, [dir="rtl"] .review-q-line .en-text { direction: ltr; text-align: left; }
+
+/* ---------- Profile button, photo, avatars ---------- */
+.nav-profile-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 4px 12px 4px 4px;
+  color: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+[dir="rtl"] .nav-profile-btn {
+  padding: 4px 4px 4px 12px;
+}
+
+.nav-profile-btn:hover {
+  border-color: var(--border);
+  background: var(--bg-card);
+}
+
+.nav-profile-btn #nav-user-name {
+  font-size: 1rem;
+  white-space: nowrap;
+}
+
+.avatar-circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--tint-primary, rgba(45, 106, 79, 0.2));
+  color: var(--primary);
+  font-weight: 800;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.avatar-photo {
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  image-rendering: auto;
+}
+
+.profile-photo-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+/* ---------- Question bank filters ---------- */
+.bank-toolbar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+.bank-toolbar input[type="search"],
+.bank-toolbar select {
+  flex: 1 1 220px;
+  min-width: 180px;
+  margin: 0;
+}
+
+.bank-toolbar .tag {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* ---------- Student row actions ---------- */
+.student-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+}
+
+.student-actions .btn,
+.student-actions .btn-delete {
+  white-space: nowrap;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+}
+
+.tag-suspended {
+  background: rgba(239, 68, 68, 0.15);
+  color: #ef4444;
+  font-size: 0.7rem;
+  margin-inline-start: 6px;
+}
+
+/* ---------- Reminder card ---------- */
+.reminder-card {
+  background: var(--tint-primary, rgba(45, 106, 79, 0.08));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+  text-align: start;
+}
+
+.reminder-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.reminder-label {
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.reminder-close {
+  background: transparent;
+  border: 0;
+  color: var(--text-dim);
+  font-size: 1.3rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.reminder-text {
+  font-family: "Amiri", "Scheherazade New", "Traditional Arabic", "Noto Naskh Arabic", serif;
+  font-size: 1.15rem;
+  line-height: 2;
+  margin: 0 0 8px;
+  color: var(--text);
+}
+
+.reminder-source {
+  font-size: 0.8rem;
+  color: var(--text-dim);
+  margin: 0;
+}
+
+/* ---------- Ranking + calendar ---------- */
+.ranking-filters {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.ranking-range.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.ranking-date {
+  width: auto;
+  margin: 0;
+}
+
+.ranking-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.ranking-card {
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ranking-card-top {
+  border-color: var(--primary);
+}
+
+.ranking-card-label {
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+
+.ranking-card-value {
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: var(--primary);
+}
+
+.ranking-card-sub {
+  font-size: 0.85rem;
+  color: var(--text-dim);
+}
+
+.ranking-winner td {
+  background: var(--tint-primary, rgba(45, 106, 79, 0.08));
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.calendar-weekday {
+  font-size: 0.75rem;
+  color: var(--text-dim);
+  text-align: center;
+  padding: 4px 0;
+}
+
+.calendar-cell {
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 6px;
+  min-height: 68px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.calendar-cell:hover {
+  border-color: var(--primary);
+}
+
+.calendar-cell.is-active {
+  border-color: var(--primary);
+  background: var(--tint-primary, rgba(45, 106, 79, 0.12));
+}
+
+.calendar-cell.is-empty {
+  background: transparent;
+  border: 0;
+  cursor: default;
+}
+
+.calendar-day {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.calendar-count {
+  font-size: 0.7rem;
+  color: var(--primary);
+}
+
+.calendar-winner {
+  font-size: 0.7rem;
+  color: var(--text-dim);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Pending approvals ---------- */
+.pending-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  margin-inline-start: 8px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+/* ---------- Language toggle sizing ---------- */
+#lang-toggle {
+  min-width: 92px;
+  padding: 0 14px;
+  white-space: nowrap;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+@media (max-width: 480px) {
+  #lang-toggle {
+    min-width: 74px;
+    padding: 0 10px;
+  }
+}
+
+/* Result save state: the score shows at once, the store write reports here. */
+.save-status {
+    font-size: 0.85rem;
+    min-height: 1.2em;
+    margin-bottom: 12px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+.save-status.is-saving { color: var(--text-dim); }
+.save-status.is-saved { color: #15803d; }
+.save-status.is-failed { color: #b91c1c; }
+
+/* Exam preview source: says plainly whether the paper is the published one or
+   the auto daily paper, because those are different things. */
+.preview-source {
+    font-size: 0.85rem;
+    padding: 10px 14px;
+    border-radius: 10px;
+    margin-bottom: 16px;
+    border: 1px solid var(--border);
+}
+.preview-source.is-published { background: var(--tint-primary); color: var(--primary); border-color: var(--primary); }
+.preview-source.is-auto { background: rgba(148, 163, 184, 0.12); color: var(--text-dim); }
+
+/* ========================================
+   Mobile pass
+   The teacher pages were laid out for a desktop: on a 390px phone the navbar
+   overflowed its fixed height and spilled over the cards, the sidebar turned
+   into a strip that cut off its first item, and the data tables squeezed until
+   Arabic broke one letter per line. Everything below only applies at phone
+   widths; the desktop layout is untouched.
+   ======================================== */
+
+/* A grid item that holds a wide table must be allowed to shrink, or the table
+   pushes the whole dashboard past the screen edge. */
+.teacher-grid {
+  grid-template-columns: 240px minmax(0, 1fr);
+}
+
+.content-area,
+.tab-content {
+  min-width: 0;
+}
+
+/* Wide tables scroll inside their own box instead of stretching the page. */
+.students-table-wrapper,
+.leaderboard-table-wrapper {
+  overflow-x: auto;
+}
+
+@media (max-width: 700px) {
+  /* ---------- Header ---------- */
+  /* Fixed height + wrapping content = the row spills over the page. In flow
+     it can grow, and the content below never sits under it. */
+  .navbar {
+    position: sticky;
+    height: auto;
+    min-height: 64px;
+    padding: 6px 0;
+  }
+
+  .nav-content {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .nav-links {
+    gap: 8px;
+  }
+
+  .brand-logo-full {
+    width: 36px;
+    height: 36px;
+  }
+
+  /* The account button is desktop-only; on a phone the name is long and it
+     pushed the row into a second line. */
+  .nav-profile-btn {
+    display: none !important;
+  }
+
+  .navbar .btn.btn-outline {
+    padding: 8px 12px;
+    font-size: 0.82rem;
+  }
+
+  .control-btn {
+    width: 38px;
+    height: 38px;
+  }
+
+  body > main {
+    padding-top: 18px !important;
+  }
+
+  /* ---------- Page head ---------- */
+  .hero-title {
+    font-size: 1.6rem !important;
+  }
+
+  .flex-between {
+    gap: 10px;
+  }
+
+  /* The grade chips under the title: let them wrap tightly. */
+  #exam-settings-summary {
+    width: 100%;
+  }
+
+  /* ---------- Cards ---------- */
+  .stats-grid {
+    gap: 12px;
+    margin-bottom: 28px;
+  }
+
+  .stats-card {
+    padding: 16px 14px;
+  }
+
+  .stats-card .value {
+    font-size: 1.7rem;
+  }
+
+  .feature-card {
+    padding: 18px 16px;
+  }
+
+  /* ---------- Sidebar ---------- */
+  /* A horizontal strip hides half the sections and needs a swipe to reach
+     them. As a two-column grid every section is on screen and one tap away. */
+  .teacher-grid {
+    display: block;
+  }
+
+  .sidebar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    position: static;
+    overflow: visible;
+    padding: 10px;
+    margin-bottom: 18px;
+  }
+
+  .sidebar > div[style*="border-top"] {
+    display: none;
+  }
+
+  .side-nav-btn {
+    width: 100%;
+    margin: 0;
+    padding: 12px 10px;
+    font-size: 0.82rem;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.35;
+    min-height: 46px;
+  }
+
+  /* ---------- Data tables become cards ---------- */
+  .students-table-wrapper,
+  .leaderboard-table-wrapper {
+    overflow: visible;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .students-table,
+  .leaderboard-table {
+    display: block;
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  .students-table thead,
+  .leaderboard-table thead {
+    display: none;
+  }
+
+  .students-table tbody,
+  .leaderboard-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .students-table tbody tr,
+  .leaderboard-table tbody tr {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0 0 12px;
+    padding: 4px 14px;
+    background: var(--bg-card);
+    border: 1px solid var(--border) !important;
+    border-radius: var(--radius-md);
+  }
+
+  .students-table tbody tr:last-child,
+  .leaderboard-table tbody tr:last-child {
+    margin-bottom: 0;
+  }
+
+  .students-table td,
+  .leaderboard-table td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: auto;
+    box-sizing: border-box;
+    padding: 10px 0 !important;
+    border: 0 !important;
+    border-top: 1px solid var(--border) !important;
+    text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
+
+  .students-table td:first-child,
+  .leaderboard-table td:first-child {
+    border-top: 0 !important;
+  }
+
+  /* The column name travels with each cell. */
+  .students-table td[data-label]::before,
+  .leaderboard-table td[data-label]::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    max-width: 45%;
+    color: var(--text-dim);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: normal;
+  }
+
+  .students-table td > div,
+  .leaderboard-table td > div {
+    min-width: 0;
+  }
+
+  /* Cells holding buttons get the full width, buttons under the label. */
+  .students-table td.cell-actions {
+    display: block;
+    text-align: right;
+  }
+
+  .students-table td.cell-actions::before {
+    display: block;
+    max-width: none;
+    margin-bottom: 8px;
+  }
+
+  .students-table td.cell-actions .student-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-start;
+  }
+
+  .students-table td .form-input,
+  .students-table td select {
+    max-width: 62%;
+    margin-inline-start: auto;
+  }
+
+  .leaderboard-table td:first-child {
+    font-weight: 700;
+  }
+
+  /* ---------- Attendance rows ---------- */
+  .attendance-row,
+  .attendance-item {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* ---------- Calendar ---------- */
+  .calendar-grid {
+    gap: 4px;
+  }
+
+  .calendar-cell {
+    min-height: 54px;
+    padding: 4px 2px;
+    font-size: 0.75rem;
+  }
+
+  .calendar-winner {
+    display: none;
+  }
+
+  /* ---------- Buttons and inputs ---------- */
+  .btn,
+  .control-btn,
+  .form-input {
+    min-height: 44px;
+  }
+
+  .modal-content,
+  .modal-body {
+    padding: 16px !important;
+  }
+}
+
+/* Stacked columns: a card marked h-100 grows to the whole column and pushes
+   the card under it out of the column, on top of the next one. Only stretch
+   when the columns sit side by side. */
+@media (max-width: 991px) {
+  .feature-card.h-100 {
+    height: auto !important;
+  }
+}
+
+@media (max-width: 700px) {
+  /* The extra nav links (Home, Rankings) squeeze the header row on a phone;
+     the brand logo and the on-page buttons already lead there. */
+  .nav-link {
+    display: none !important;
+  }
+
+  /* Keep buttons off the screen edge. */
+  .navbar .container {
+    padding-inline: 12px;
+  }
+}
+
+/* Name + avatar cell: if the row is tight the name must wrap under the
+   avatar instead of running over it. */
+@media (max-width: 700px) {
+  .students-table td > div,
+  .leaderboard-table td > div {
+    flex-wrap: wrap;
+  }
+}
+
+/* Sign-in pages: the body is a centring flexbox, and a sticky navbar is a flex
+   child there, so the card got squeezed beside the header. On a phone the page
+   stacks instead, and the card centres itself under the header. */
+@media (max-width: 700px) {
+  body.auth-page {
+    display: block;
+    padding: 0 16px 32px;
+  }
+
+  body.auth-page .auth-card {
+    max-width: 100%;
+    margin: 18px auto 0 !important;
+  }
 }

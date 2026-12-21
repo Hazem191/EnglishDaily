@@ -15,6 +15,7 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 function setupRealtimeLeaderboard(currentUser) {
+  window.__lbUser = currentUser;
   const container = document.getElementById('leaderboard-container');
 
   // Sync listener
@@ -26,7 +27,11 @@ function setupRealtimeLeaderboard(currentUser) {
     }
 
     const students = [];
-    snapshot.forEach(child => { students.push({ id: child.key, ...child.val() }); });
+    snapshot.forEach(child => {
+      const s = child.val() || {};
+      if (s.status === 'pending') return; // not in the class yet
+      students.push({ id: child.key, ...s });
+    });
 
     // Sort
     students.sort((a, b) => (b.totalScore || 0) - (a.totalScore || 0));
@@ -59,15 +64,15 @@ function setupRealtimeLeaderboard(currentUser) {
           <td class="rank-number">${badge}</td>
           <td>
             <div class="student-name-cell">
-              <div class="student-avatar" style="background:${isMe ? 'var(--primary)' : 'var(--bg-deep)'}">${getInitials(s.name)}</div>
+              ${avatarHTML(s, 40)}
               <div>
-                <div class="fw-bold">${escapeHTML(s.name)} ${isMe ? `<span class="badge bg-primary ms-1" data-en="(You)" data-ar="(أنت)">(You)</span>` : ''}</div>
-                <div class="text-dim small" style="font-size:0.75rem">${s.level || 'Beginner'}</div>
+                <div class="fw-bold">${escapeHTML(displayName(s))} ${isMe ? `<span class="badge bg-primary ms-1" data-en="(You)" data-ar="(أنت)">(You)</span>` : ''}</div>
+                ${s.level ? `<div class="text-dim small" style="font-size:0.75rem">${escapeHTML(s.level)}</div>` : ''}
               </div>
             </div>
           </td>
           <td>
-            <span class="score-badge">${s.totalScore || 0} <span style="font-size:0.7em">pts</span></span>
+            <span class="score-badge">${fmtPoints(s.totalScore)}</span>
           </td>
         </tr>
       `;
@@ -79,6 +84,12 @@ function setupRealtimeLeaderboard(currentUser) {
   });
 }
 
+// The table is built from strings, so a language switch has to rebuild it or
+// the points unit and the labels stay in the previous language.
+window.refreshDynamicContent = function () {
+  if (window.__lbUser !== undefined) setupRealtimeLeaderboard(window.__lbUser);
+};
+
 function renderPodium(top3) {
   const container = document.getElementById('podium-container');
   if (!container) return;
@@ -86,7 +97,7 @@ function renderPodium(top3) {
   const [one, two, three] = top3;
   let html = '';
 
-  // Order: 2, 1, 3 for visual pyramid
+  // Rendered in rank order; .podium-card.first is lifted by CSS.
   if (one) html += renderPodiumCard(one, 1, 'first');
   if (two) html += renderPodiumCard(two, 2, 'second');
   if (three) html += renderPodiumCard(three, 3, 'third');
@@ -99,15 +110,21 @@ function renderPodiumCard(s, rank, cls) {
   return `
     <div class="podium-card ${cls} animate-up">
       <div class="podium-rank">${rank}</div>
-      <div class="podium-avatar">${getInitials(s.name)}</div>
-      <div class="podium-name">${escapeHTML(s.name)}</div>
-      <div class="podium-score">${s.totalScore || 0} pts</div>
+      <div class="podium-avatar">${s.photo && String(s.photo).startsWith('data:image/')
+        ? `<img src="${s.photo}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`
+        : getInitials(displayName(s))}</div>
+      <div class="podium-name">${escapeHTML(displayName(s))}</div>
+      <div class="podium-score">${fmtPoints(s.totalScore)}</div>
     </div>
   `;
 }
 
 function escapeHTML(str) {
-  const p = document.createElement('p');
-  p.textContent = str;
-  return p.innerHTML;
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }

@@ -2,13 +2,14 @@
    Student Module - Daily Quiz
    ======================================== */
 
-const TYPE_LABELS = {
-    'vocabulary': 'Vocabulary',
-    'grammar': 'Grammar',
-    'sentence-ordering': 'Sentence order',
-    'multiple-choice': 'Multiple choice',
-    'error-correction': 'Error correction'
-};
+
+/* Inline SVG marks: the check/cross characters get emoji presentation on some
+   devices (coloured boxes), which looks broken next to the app palette. */
+const MARK_OK = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>';
+const MARK_NO = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const MARK_DOT = '<svg viewBox="0 0 24 24" width="10" height="10" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="6"/></svg>';
+
+const typeLabel = (type) => window.typeLabel(type);
 
 let currentUser = null;
 let dailyQuestions = [];
@@ -20,8 +21,9 @@ let quizState = 'loading'; // 'playing', 'results', 'completed'
 let cachedResults = null;
 let isSubmitting = false;  // prevents double-submit
 
-const QUIZ_DURATION_SECONDS = 300;
-let quizTimerSeconds = QUIZ_DURATION_SECONDS;
+const DEFAULT_QUIZ_MINUTES = 5;
+let quizTimerTotalSeconds = DEFAULT_QUIZ_MINUTES * 60;
+let quizTimerSeconds = quizTimerTotalSeconds;
 let quizTimerId = null;
 
 function formatTimer(seconds) {
@@ -37,13 +39,16 @@ function updateQuizTimerDisplay() {
     const isAr = window.ui?.lang === 'ar';
     const timeText = formatTimer(quizTimerSeconds);
     timerEl.textContent = isAr ? `${timeText} متبقية` : `${timeText} left`;
-    timerEl.classList.toggle('timer-warning', quizTimerSeconds <= 120 && quizTimerSeconds > 30);
+    const warnAt = Math.max(60, Math.round(quizTimerTotalSeconds * 0.2));
+    timerEl.classList.toggle('timer-warning', quizTimerSeconds <= warnAt && quizTimerSeconds > 30);
     timerEl.classList.toggle('timer-danger', quizTimerSeconds <= 30);
 }
 
 function startQuizTimer() {
     stopQuizTimer();
-    quizTimerSeconds = QUIZ_DURATION_SECONDS;
+    // The teacher sets the length of the exam; five minutes is only the default.
+    quizTimerTotalSeconds = Math.max(1, Number(window.examDurationMinutes?.() || DEFAULT_QUIZ_MINUTES)) * 60;
+    quizTimerSeconds = quizTimerTotalSeconds;
     updateQuizTimerDisplay();
     quizTimerId = setInterval(() => {
         if (quizTimerSeconds > 0) quizTimerSeconds--;
@@ -52,9 +57,11 @@ function startQuizTimer() {
             stopQuizTimer();
             const isAr = window.ui?.lang === 'ar';
             showToast(
-                isAr ? 'انتهى الوقت. يمكنك إرسال إجاباتك الآن.' : 'Time is up. You can still submit your answers.',
+                isAr ? 'انتهى الوقت. بيتم تسليم إجاباتك.' : 'Time is up. Submitting your answers.',
                 'info'
             );
+            // Out of time: hand in whatever is answered.
+            if (quizState === 'playing' && !isSubmitting) window.submitQuiz({ auto: true });
         }
     }, 1000);
 }
@@ -75,22 +82,35 @@ async function initStudentPage(userData) {
     currentUser = mergeUserProfile(userData, DB.get().users?.students?.[userData.id]);
     await repairStudentProfile(currentUser);
 
-    const displayName = currentUser.name || 'Student';
+    const nameEn = currentUser.nameEn || currentUser.name || 'Student';
+    const nameAr = currentUser.nameAr || nameEn;
     const welcomeMsg = document.getElementById('welcome-msg');
     if (welcomeMsg) {
-        welcomeMsg.setAttribute('data-en', `Hello, ${displayName}`);
-        welcomeMsg.setAttribute('data-ar', `مرحباً، ${displayName}`);
-        welcomeMsg.textContent = `Hello, ${displayName}`;
+        welcomeMsg.setAttribute('data-en', `Hello, ${nameEn}`);
+        welcomeMsg.setAttribute('data-ar', `مرحباً، ${nameAr}`);
+        welcomeMsg.textContent = window.currentLang() === 'ar'
+            ? `مرحباً، ${nameAr}`
+            : `Hello, ${nameEn}`;
     }
 
+    renderQuizIntro();
+
     const scoreDisplay = document.getElementById('nav-score-display');
-    if (scoreDisplay) scoreDisplay.textContent = `${currentUser.totalScore || 0} pts`;
+    if (scoreDisplay) scoreDisplay.textContent = fmtPoints(currentUser.totalScore);
 
     const navAvatar = document.getElementById('nav-avatar');
-    if (navAvatar) navAvatar.textContent = getInitials(currentUser.name);
+    if (navAvatar) navAvatar.innerHTML = avatarHTML(currentUser, 32);
 
     const navName = document.getElementById('nav-user-name');
-    if (navName) navName.textContent = displayName;
+    if (navName) navName.textContent = window.displayName(currentUser);
+
+    renderStudentProfileCard(currentUser);
+
+    // Waiting for the teacher: nothing about the exam is reachable.
+    if (currentUser?.status === 'pending') {
+        renderPendingScreen();
+        return;
+    }
 
     // Profile section
     const profileName = document.getElementById('profile-name');
@@ -126,6 +146,67 @@ async function checkIfAnsweredToday() {
     return snap.exists() ? snap.val() : null;
 }
 
+// A new account waits here until the teacher approves it.
+// The landing line never promises a fixed number: it states today's real
+// duration when the teacher has set one, and stays encouraging when she has not.
+function renderQuizIntro() {
+    const el = document.getElementById('quiz-intro');
+    if (!el) return;
+    const isAr = window.currentLang() === 'ar';
+    let minutes = null;
+    try {
+        // The length of the paper set for this student's grade.
+        if (window.examForGrade && window.examForGrade(currentUser?.gradeId)) {
+            minutes = Number(window.examDurationMinutes(currentUser?.gradeId)) || null;
+        }
+    } catch (e) { minutes = null; }
+
+    const en = minutes
+        ? `Today's quiz is ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`
+        : "Today's quiz won't take long.";
+    const ar = minutes
+        ? `اختبار اليوم مدته ${minutes} ${minutes === 1 ? 'دقيقة' : 'دقائق'}.`
+        : 'اختبار اليوم مش هياخد من وقتك كتير.';
+    el.setAttribute('data-en', en);
+    el.setAttribute('data-ar', ar);
+    el.textContent = isAr ? ar : en;
+}
+
+function renderPendingScreen() {
+    const quizArea = document.getElementById('quiz-area');
+    const progressArea = document.getElementById('progress-area');
+    if (progressArea) progressArea.classList.add('hidden');
+    const isAr = window.currentLang() === 'ar';
+    const teacher = (() => {
+        try {
+            const admins = Object.values(DB.get()?.users?.admins || {});
+            const a = admins[0];
+            return a ? window.displayName(a) : '';
+        } catch (e) { return ''; }
+    })();
+
+    document.querySelectorAll('.tab-btn').forEach((b) => {
+        const isProfile = b.id === 'tab-profile';
+        b.disabled = !isProfile;
+        b.style.opacity = isProfile ? '' : '0.45';
+    });
+
+    if (!quizArea) return;
+    quizArea.innerHTML = `
+        <div class="quiz-card text-center fade-in" style="padding:56px 32px;">
+            <div style="font-size:2.6rem; margin-bottom:12px;">⏳</div>
+            <h2 class="hero-title mb-2" style="font-size:1.6rem;">${isAr ? 'حسابك مستني موافقة المعلمة' : 'Your account is waiting for your teacher'}</h2>
+            <p class="text-muted mb-3">${isAr
+                ? `اتعمل حسابك بنجاح، وباقي إن ${teacher || 'المعلمة'} توافق عليه. أول ما توافق، الامتحان هيفتح لك هنا.`
+                : `Your account is created. ${teacher || 'Your teacher'} needs to approve it. Once she does, the quiz opens here.`}</p>
+            <p class="text-muted" style="font-size:0.85rem;">${isAr
+                ? 'لو استنيت كتير، كلّم المعلمة وهي هتلاقي اسمك في «طلاب في انتظار الموافقة».'
+                : 'If it takes long, tell your teacher: your name is in her "Waiting for approval" list.'}</p>
+        </div>`;
+    const timerEl = document.getElementById('quiz-timer');
+    if (timerEl) timerEl.textContent = '';
+}
+
 function showAlreadyCompleted(resultData) {
     const quizArea = document.getElementById('quiz-area');
     const progressArea = document.getElementById('progress-area');
@@ -135,13 +216,13 @@ function showAlreadyCompleted(resultData) {
 
     quizArea.innerHTML = `
     <div class="quiz-card text-center" style="padding: 60px 40px;">
-      <div style="font-size: 2rem; margin-bottom: 16px; font-weight: 700; color: var(--primary);">✓</div>
+      <div class="done-mark">${MARK_OK}</div>
       <h2 class="mb-2" data-en="Done for today" data-ar="انتهيت لليوم">Done for today</h2>
       <p class="text-muted mb-4" data-en="You already finished today's quiz. Come back tomorrow." data-ar="أنهيت اختبار اليوم. عد غداً.">You already finished today's quiz. Come back tomorrow.</p>
       <div class="stats-grid" style="max-width: 320px; margin: 0 auto 32px;">
         <div class="stats-card">
           <span class="label" data-en="Today's Score" data-ar="نتيجة اليوم">Today's Score</span>
-          <span class="value text-gradient">${resultData.score} / ${total}</span>
+          <span class="value text-gradient score-fraction">${resultData.score} / ${total}</span>
         </div>
       </div>
       <a href="leaderboard.html" class="btn btn-primary" data-en="View rankings" data-ar="عرض الترتيب">View rankings</a>
@@ -154,18 +235,200 @@ async function loadDailyQuestions() {
     showLoading();
     try {
         // Use the shared daily exam (same for all students, reset every 24h)
-        dailyQuestions = await getOrGenerateDailyExam();
+        // Only the exam of this student's own grade.
+        dailyQuestions = await getOrGenerateDailyExam(currentUser.gradeId);
         hideLoading();
-        if (dailyQuestions.length > 0) startQuizTimer();
-        renderQuestion();
+        if (dailyQuestions.length > 0) {
+            // The clock starts when the student presses start on the preparation
+            // screen, never while they are reading it.
+            showPrepScreen();
+        } else {
+            renderQuestion();
+        }
     } catch (e) {
         hideLoading();
         console.error('Quiz load error:', e);
-        showToast('Error loading quiz. Please refresh.', 'error');
+        showToast(tt('Could not load the exam. Refresh the page.','تعذّر تحميل الامتحان. حدّث الصفحة.'), 'error');
     }
 }
 
+// Student-side password change: same API action the teacher panel uses, so the
+// stored hash and the session rules stay identical on both sides.
+function bindStudentPasswordForm() {
+    const form = document.getElementById('student-change-password-form');
+    if (!form) return;
+
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const isAr = window.ui?.lang === 'ar';
+        const msg = document.getElementById('scp-message');
+        const btn = document.getElementById('btn-student-change-password');
+        const current = document.getElementById('scp-current').value;
+        const next = document.getElementById('scp-new').value;
+        const confirm = document.getElementById('scp-confirm').value;
+        const say = (text, ok) => {
+            if (!msg) return;
+            msg.textContent = text;
+            msg.className = 'form-message ' + (ok ? 'is-ok' : 'is-error');
+        };
+
+        if (!current || !next || !confirm) {
+            return say(isAr ? 'املأ الحقول الثلاثة.' : 'Fill in all three fields.', false);
+        }
+        if (next.length < 8) {
+            return say(isAr ? 'كلمة المرور الجديدة لازم تكون 8 حروف على الأقل.' : 'New password must be at least 8 characters.', false);
+        }
+        if (next !== confirm) {
+            return say(isAr ? 'كلمتا المرور الجديدتان غير متطابقتين.' : 'The two new passwords do not match.', false);
+        }
+
+        btn.disabled = true;
+        try {
+            const response = await fetch('/api/auth', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({
+                    action: 'change-password',
+                    currentPassword: current,
+                    newPassword: next,
+                    confirmPassword: confirm
+                })
+            });
+            const body = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                const serverMessage = body.error || '';
+                const map = {
+                    'Current password is wrong': isAr ? 'كلمة المرور الحالية غير صحيحة.' : 'Current password is wrong.',
+                    'New password must be at least 8 characters': isAr ? 'كلمة المرور الجديدة لازم تكون 8 حروف على الأقل.' : 'New password must be at least 8 characters.',
+                    'The two new passwords do not match': isAr ? 'كلمتا المرور الجديدتان غير متطابقتين.' : 'The two new passwords do not match.',
+                    'Choose a password different from the current one': isAr ? 'اختار كلمة مرور مختلفة عن الحالية.' : 'Choose a password different from the current one.',
+                    'Sign in first': isAr ? 'سجّل الدخول من جديد.' : 'Sign in again.'
+                };
+                return say(map[serverMessage] || serverMessage || (isAr ? 'تعذر تحديث كلمة المرور.' : 'Could not update the password.'), false);
+            }
+            form.reset();
+            say(isAr ? 'تم تحديث كلمة المرور. استخدم كلمة المرور الجديدة في المرة القادمة.' : 'Password updated. Use the new password next time you sign in.', true);
+            if (typeof showToast === 'function') showToast(isAr ? 'تم تحديث كلمة المرور.' : 'Password updated.', 'success');
+        } catch (error) {
+            say(isAr ? 'تعذر الاتصال بالخادم. حاول تاني.' : 'Could not reach the server. Try again.', false);
+        } finally {
+            btn.disabled = false;
+        }
+    });
+}
+
+// student.js is loaded in <head>, so bind once the form exists.
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindStudentPasswordForm);
+} else {
+    bindStudentPasswordForm();
+}
+
+// Preparation screen: five boxes the student ticks before the quiz unlocks.
+// Reading it costs no exam time because the timer starts on "start".
+let prepPending = false;
+
+function showPrepScreen() {
+    const quizArea = document.getElementById('quiz-area');
+    const progressArea = document.getElementById('progress-area');
+    if (!quizArea) return;
+
+    prepPending = true;
+    stopQuizTimer();
+    if (progressArea) progressArea.classList.add('hidden');
+
+    const isAr = window.ui?.lang === 'ar';
+    const items = isAr
+        ? ['توضيت', 'قلت «بسم الله»', 'قريت سورة الفاتحة', 'صليت على النبي ﷺ', 'دعيت بالتوفيق']
+        : ['I made wudu', 'I said "Bismillah"', 'I recited Surah Al-Fatihah', 'I sent blessings on the Prophet ﷺ', 'I prayed for success'];
+
+    quizArea.innerHTML = `
+    <div class="quiz-card prep-card">
+      <h2 class="prep-title">${isAr ? 'قبل ما تبدأ' : 'Before you start'}</h2>
+      <p class="text-muted prep-sub">${isAr
+        ? 'علّم على الخمسة كلهم، وبعدها زرار البدء هيفتح. الوقت مش بيبدأ غير لما تضغط ابدأ.'
+        : 'Tick all five boxes to unlock the start button. The timer starts only when you press start.'}</p>
+      <ul class="prep-list">
+        ${items.map((label, i) => `
+          <li>
+            <label class="prep-item">
+              <input type="checkbox" class="prep-check" id="prep-check-${i}">
+              <span>${label}</span>
+            </label>
+          </li>`).join('')}
+      </ul>
+      <button class="btn btn-primary w-100" id="prep-start" disabled>
+        ${isAr ? 'ابدأ الامتحان' : 'Start the quiz'}
+      </button>
+      <div id="prep-reminder" class="mt-4"></div>
+    </div>`;
+
+    if (window.Reminders) Reminders.mount(document.getElementById('prep-reminder'), currentUser?.id, { dismissible: true, level: Reminders.maxLevelFor(currentUser?.gradeId) });
+
+    const checks = [...quizArea.querySelectorAll('.prep-check')];
+    const startBtn = document.getElementById('prep-start');
+    const sync = () => {
+        const all = checks.every((c) => c.checked);
+        startBtn.disabled = !all;
+        startBtn.classList.toggle('is-ready', all);
+    };
+    checks.forEach((c) => c.addEventListener('change', sync));
+    sync();
+
+    startBtn.addEventListener('click', () => {
+        if (startBtn.disabled) return;
+        prepPending = false;
+        startQuizTimer();
+        renderQuestion();
+    });
+}
+
+/* Rebuild the student page strings after a language switch: the points chip
+ * and the leaderboard link are generated, so translate() cannot reach them. */
+window.refreshDynamicContent = function () {
+    if (currentUser) {
+        const scoreDisplay = document.getElementById('nav-score-display');
+        if (scoreDisplay) scoreDisplay.textContent = fmtPoints(currentUser.totalScore);
+        const navName = document.getElementById('nav-user-name');
+        if (navName) navName.textContent = window.displayName(currentUser);
+        const welcomeMsg = document.getElementById('welcome-msg');
+        if (welcomeMsg) {
+            const ar = window.currentLang() === 'ar';
+            welcomeMsg.textContent = ar
+                ? `مرحباً، ${currentUser.nameAr || currentUser.nameEn || currentUser.name}`
+                : `Hello, ${currentUser.nameEn || currentUser.name}`;
+        }
+    }
+
+    // Everything the quiz card shows is built from a string table at render
+    // time, so translate() cannot reach it: without this the card stayed in the
+    // old language until a second toggle forced a rebuild.
+    try {
+        renderQuizIntro();
+        if (!currentUser) return;
+        if (currentUser.status === 'pending') { renderPendingScreen(); return; }
+        if (quizState === 'playing' && prepPending) {
+            const ticked = [...document.querySelectorAll('.prep-check')]
+                .map((c, i) => (c.checked ? i : -1))
+                .filter((i) => i >= 0);
+            showPrepScreen();
+            ticked.forEach((i) => {
+                const box = document.getElementById('prep-check-' + i);
+                if (box) { box.checked = true; box.dispatchEvent(new Event('change')); }
+            });
+            return;
+        }
+        if (quizState === 'playing') { renderQuestion(); return; }
+        if (quizState === 'completed' && cachedResults) { showAlreadyCompleted(cachedResults); return; }
+        if (quizState === 'results' && cachedResults) { showResult(cachedResults.score, cachedResults.total); return; }
+    } catch (e) {
+        console.warn('Language re-render skipped:', e);
+    }
+};
+
 function renderQuestion() {
+    if (prepPending) return showPrepScreen();
     if (quizState === 'results' && cachedResults) {
         return showResult(cachedResults.score, cachedResults.total);
     }
@@ -183,7 +446,7 @@ function renderQuestion() {
         stopQuizTimer();
         quizArea.innerHTML = `
             <div class="quiz-card text-center" style="padding:60px 40px;">
-                <div style="font-size: 3rem; margin-bottom: 16px;">📭</div>
+                <div class="empty-mark">5</div>
                 <h3 data-en="No quiz available yet" data-ar="لا يوجد اختبار متاح بعد">No quiz available yet</h3>
                 <p class="text-muted" data-en="Your teacher hasn't published today's exam yet, or the question bank is empty. Please check back later!" data-ar="لم ينشر معلمك امتحان اليوم بعد، أو أن بنك الأسئلة فارغ. تحقق لاحقاً!">Your teacher hasn't published today's exam yet, or the question bank is empty. Please check back later!</p>
             </div>`;
@@ -196,12 +459,15 @@ function renderQuestion() {
 
     // Update progress UI
     if (progressArea) progressArea.classList.remove('hidden');
-    if (qCounter) qCounter.textContent = `${currentQuestionIndex + 1} / ${dailyQuestions.length}`;
+    if (qCounter) {
+        qCounter.setAttribute('dir', 'ltr');
+        qCounter.textContent = `${currentQuestionIndex + 1} / ${dailyQuestions.length}`;
+    }
     if (qBadge) {
-        qBadge.textContent = TYPE_LABELS[q.type] || q.type;
+        qBadge.textContent = typeLabel(q.type);
         qBadge.className = `tag type-${q.type}`;
     }
-    const pct = ((currentQuestionIndex) / dailyQuestions.length) * 100;
+    const pct = ((currentQuestionIndex + 1) / dailyQuestions.length) * 100;
     if (bar) bar.style.width = pct + '%';
 
     // Build options HTML
@@ -212,7 +478,7 @@ function renderQuestion() {
         q.options.forEach((opt, idx) => {
             const isSelected = answers[q.id] === opt;
             optionsHTML += `
-                <button class="quiz-option ${isSelected ? 'selected' : ''}"
+                <button class="quiz-option ${isSelected ? 'selected' : ''}" dir="ltr"
                     onclick="selectOption(this, '${q.id}', ${idx})">
                     <span class="option-letter">${letters[idx]}</span>
                     <span class="option-text">${escapeHTML(opt)}</span>
@@ -224,7 +490,7 @@ function renderQuestion() {
         optionsHTML = `
             <div class="form-group" style="margin: 24px 0;">
                 <input type="text" class="form-input" id="text-answer"
-                    placeholder="Type your answer..."
+                    placeholder="Type your answer..." data-en="Type your answer..." data-ar="اكتب إجابتك هنا"
                     value="${escapeHTML(answers[q.id] || '')}"
                     oninput="answers['${q.id}']=this.value">
             </div>`;
@@ -235,14 +501,14 @@ function renderQuestion() {
 
     quizArea.innerHTML = `
         <div class="quiz-card fade-in">
-            <div class="question-text">${escapeHTML(q.questionText)}</div>
+            <div class="question-text" dir="ltr">${questionBodyHTML(q, window.ui?.lang === 'ar')}</div>
             ${optionsHTML}
             <div class="quiz-actions">
                 <button class="btn btn-outline" onclick="prevQuestion()" ${currentQuestionIndex === 0 ? 'disabled' : ''}>
                     ← <span data-en="Back" data-ar="رجوع">Back</span>
                 </button>
                 <div style="flex-grow:1; text-align:center; color:var(--text-dim); font-size:0.85rem;">
-                    ${answered ? '✅' : '○'} ${currentQuestionIndex + 1} / ${dailyQuestions.length}
+                    <span class="q-mark ${answered ? 'q-mark-ok' : ''}">${answered ? MARK_OK : MARK_DOT}</span> <span dir="ltr">${currentQuestionIndex + 1} / ${dailyQuestions.length}</span>
                 </div>
                 ${isLast
             ? `<button class="btn btn-primary" onclick="submitQuiz()">
@@ -257,6 +523,32 @@ function renderQuestion() {
 
     // Re-apply current language translation to the newly injected elements
     if (window.ui) ui.translate(quizArea);
+}
+
+/* The instruction belongs to the student's language; the English material
+ * (sentence, words, options) stays untouched and LTR. */
+function questionBodyHTML(q, isAr) {
+    const text = String(q.questionText || '');
+    const type = q.type;
+
+    if (type === 'sentence-ordering') {
+        const inside = (text.match(/\[([^\]]+)\]/) || [])[1] || '';
+        const words = inside.split('/').map((w) => w.trim()).filter(Boolean).join(' / ');
+        const prompt = isAr ? 'أعد ترتيب الكلمات دي:' : 'Put these words in order:';
+        return `<div class="q-instruction">${prompt}</div>
+                <div class="q-material" dir="ltr">${escapeHTML(words)}</div>`;
+    }
+
+    if (type === 'error-correction') {
+        const sentence = text.replace(/^\s*Fix the error:\s*/i, '').trim();
+        const prompt = isAr ? 'صحّح الخطأ في الجملة:' : 'Fix the error in this sentence:';
+        return `<div class="q-instruction">${prompt}</div>
+                <div class="q-material" dir="ltr">${escapeHTML(sentence)}</div>`;
+    }
+
+    const prompt = isAr ? 'اختر الإجابة الصحيحة:' : 'Choose the correct answer:';
+    return `<div class="q-instruction">${prompt}</div>
+            <div class="q-material" dir="ltr">${escapeHTML(text)}</div>`;
 }
 
 window.renderQuestion = renderQuestion;
@@ -286,7 +578,7 @@ window.prevQuestion = function () {
     }
 };
 
-window.submitQuiz = async function () {
+window.submitQuiz = async function (opts = {}) {
     if (isSubmitting) return;
     isSubmitting = true;
     stopQuizTimer();
@@ -301,50 +593,111 @@ window.submitQuiz = async function () {
         if (given === correct) score++;
     });
 
-    showLoading();
     const today = getTodayString();
+    // Keep the answer sheet with the result: the teacher's review needs to show
+    // what the student chose next to the right answer, and the question text is
+    // snapshotted so the review survives a later edit of the bank.
+    const answerSheet = dailyQuestions.map((q) => {
+        const given = (answers[q.id] || '').toString().trim();
+        return {
+            qid: q.id,
+            questionText: q.questionText,
+            type: q.type,
+            options: Array.isArray(q.options) ? q.options : [],
+            chosen: given,
+            correct: q.correctAnswer,
+            ok: given.toLowerCase() === String(q.correctAnswer || '').toLowerCase()
+        };
+    });
+    const result = {
+        score,
+        total: dailyQuestions.length,
+        timestamp: Date.now(),
+        // The grade the paper belonged to. If she moves the student up a year
+        // later, this result stays in the grade it was sat in.
+        gradeId: currentUser.gradeId || '',
+        answers: answerSheet
+    };
+
+    // The score is already known here, so the result shows at once instead of
+    // waiting on the round trip to the store. The save continues underneath and
+    // its outcome is shown on the card: a failed save is never hidden.
+    hideLoading();
+    window.__quizActive = false;
+    quizState = 'results';
+    cachedResults = { score, total: dailyQuestions.length };
+    showResult(score, dailyQuestions.length);
+    setSaveStatus('saving');
+
     try {
         const data = DB.get();
         if (!data.dailyResults) data.dailyResults = {};
         if (!data.dailyResults[currentUser.id]) data.dailyResults[currentUser.id] = {};
-        data.dailyResults[currentUser.id][today] = {
-            score,
-            total: dailyQuestions.length,
-            timestamp: Date.now()
-        };
-
-        const student = data.users?.students?.[currentUser.id];
-        if (student) {
-            student.totalScore = (student.totalScore || 0) + score;
-            currentUser.totalScore = student.totalScore;
-        }
+        data.dailyResults[currentUser.id][today] = result;
 
         const synced = await DB.save(data);
+        if (!synced) throw new Error('not-synced');
 
-        console.log('Quiz submitted successfully. Score:', score);
-        hideLoading();
+        const freshStudent = DB.get().users?.students?.[currentUser.id];
+        if (freshStudent) currentUser.totalScore = freshStudent.totalScore || 0;
+        setSaveStatus('saved');
+        window.__lastResult = result;
 
-        if (!synced) {
-            const isAr = window.ui?.lang === 'ar';
-            showToast(
-                isAr
-                    ? 'تم الحفظ محلياً. سيتم المزامنة مع السيرفر عند توفر الإنترنت.'
-                    : 'Saved locally. Will sync to server when connection is available.',
-                'info'
-            );
-            DB.syncWithServer(DB.get()).catch(() => {});
-        }
-
-        window.__quizActive = false;
-        quizState = 'results';
-        cachedResults = { score, total: dailyQuestions.length };
-        showResult(score, dailyQuestions.length);
+        // The server keeps the first submission of the day. If another device
+        // beat this one, show what was actually stored rather than our copy.
+        DB.reloadFromServer().then(() => {
+            const stored = DB.get().dailyResults?.[currentUser.id]?.[today];
+            if (stored && Number(stored.timestamp) !== Number(result.timestamp)) {
+                cachedResults = stored;
+                quizState = 'completed';
+                showAlreadyCompleted(stored);
+            }
+        }).catch(() => {});
     } catch (e) {
-        hideLoading();
-        isSubmitting = false;
-        if (finishBtn) { finishBtn.disabled = false; finishBtn.textContent = 'Finish ✓'; }
         console.error('Submit error:', e);
-        showToast('Error saving result. Please try again.', 'error');
+        window.__lastResult = result;
+        setSaveStatus('failed');
+    }
+};
+
+/* The result card tells the student exactly where the save stands. */
+function setSaveStatus(state) {
+    const host = document.getElementById('save-status');
+    if (!host) return;
+    const isAr = window.ui?.lang === 'ar';
+    if (state === 'saving') {
+        host.className = 'save-status is-saving';
+        host.innerHTML = isAr ? 'بيتم حفظ نتيجتك…' : 'Saving your result…';
+        return;
+    }
+    if (state === 'saved') {
+        host.className = 'save-status is-saved';
+        host.innerHTML = isAr ? '✓ نتيجتك اتسجلت' : '✓ Your result is saved';
+        setTimeout(() => { if (host.classList.contains('is-saved')) host.innerHTML = ''; }, 2500);
+        return;
+    }
+    host.className = 'save-status is-failed';
+    host.innerHTML = isAr
+        ? 'نتيجتك محفوظة على الجهاز ده بس، ولسه ما وصلتش للسيرفر. <button type="button" class="btn btn-outline btn-sm" onclick="retrySaveResult()">جرّب تاني</button>'
+        : 'Your result is saved on this device only and has not reached the server. <button type="button" class="btn btn-outline btn-sm" onclick="retrySaveResult()">Try again</button>';
+}
+
+window.retrySaveResult = async function () {
+    const result = window.__lastResult;
+    if (!result || !currentUser) return;
+    setSaveStatus('saving');
+    try {
+        const data = DB.get();
+        data.dailyResults = data.dailyResults || {};
+        data.dailyResults[currentUser.id] = data.dailyResults[currentUser.id] || {};
+        data.dailyResults[currentUser.id][getTodayString()] = result;
+        const synced = await DB.save(data);
+        if (!synced) throw new Error('not-synced');
+        const fresh = DB.get().users?.students?.[currentUser.id];
+        if (fresh) currentUser.totalScore = fresh.totalScore || 0;
+        setSaveStatus('saved');
+    } catch (e) {
+        setSaveStatus('failed');
     }
 };
 
@@ -362,6 +715,8 @@ function showResult(score, total) {
     const container = document.getElementById('quiz-area');
     container.innerHTML = `
         <div class="quiz-card text-center fade-in" style="padding:60px 40px;">
+            <div id="result-reminder" class="mb-4"></div>
+            <div id="save-status" class="save-status"></div>
             <div style="font-size:2.5rem; font-weight:700; margin-bottom:20px; color:var(--primary);">${score}/${total}</div>
             <h2 class="hero-title mb-2" style="font-size:1.75rem;" data-en="${msg.en}" data-ar="${msg.ar}">${msg.en}</h2>
             <p class="text-muted mb-4" data-en="Today's quiz is complete." data-ar="اكتمل اختبار اليوم.">Today's quiz is complete.</p>
@@ -388,8 +743,11 @@ function showResult(score, total) {
                         padding:12px 16px; margin-bottom:10px; border-radius:12px;
                         background:${ok ? 'rgba(16,185,129,0.06)' : 'rgba(239,68,68,0.06)'};
                         border:1px solid ${ok ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)'};">
-                        <span style="font-size:0.9rem; flex:1; font-weight:500;">Q${i + 1}: ${escapeHTML(q.questionText.substring(0, 40))}${q.questionText.length > 40 ? '...' : ''}</span>
-                        <span style="font-size:1.2rem;">${ok ? '✅' : '❌'}</span>
+                        <span style="font-size:0.9rem; flex:1; font-weight:500; display:flex; gap:8px; align-items:baseline;">
+                            <span>${window.currentLang() === 'ar' ? 'س' : 'Q'}${i + 1}:</span>
+                            <span class="review-q" dir="ltr">${escapeHTML(q.questionText.substring(0, 40))}${q.questionText.length > 40 ? '...' : ''}</span>
+                        </span>
+                        <span class="q-mark ${ok ? 'q-mark-ok' : 'q-mark-no'}">${ok ? MARK_OK : MARK_NO}</span>
                     </div>`;
     }).join('')}
             </div>
@@ -400,41 +758,83 @@ function showResult(score, total) {
             </div>
         </div>`;
 
+    if (window.Reminders) {
+        Reminders.mount(document.getElementById('result-reminder'), currentUser?.id, { dismissible: true, level: Reminders.maxLevelFor(currentUser?.gradeId) });
+    }
+
     if (window.ui) ui.translate(container);
 
     // Update global points display
     const scoreDisplay = document.getElementById('nav-score-display');
-    if (scoreDisplay) scoreDisplay.textContent = `${currentUser.totalScore || 0} pts`;
+    if (scoreDisplay) scoreDisplay.textContent = fmtPoints(currentUser.totalScore);
 }
+
+// ── Profile: photo + Arabic/English names ───────────────────────────────
+let studentPhotoDraft = {};
+
+function renderStudentProfileCard(user) {
+    const host = document.getElementById('student-avatar-preview');
+    if (host) host.innerHTML = avatarHTML(user, 96);
+    const ar = document.getElementById('profile-name-ar');
+    if (ar) ar.value = user?.nameAr || '';
+    const en = document.getElementById('profile-name');
+    if (en) en.value = user?.nameEn || user?.name || '';
+}
+
+window.changeStudentPhoto = async function (presetUrl) {
+    const url = presetUrl || await pickProfilePhoto();
+    if (!url) return;
+    studentPhotoDraft.photo = url;
+    const host = document.getElementById('student-avatar-preview');
+    if (host) {
+        host.innerHTML = `<img class="avatar-circle avatar-photo" src="${url}" width="96" height="96"
+            style="width:96px;height:96px;object-fit:cover;">`;
+    }
+};
+
+window.removeStudentPhoto = function () {
+    studentPhotoDraft.photo = null;
+    const host = document.getElementById('student-avatar-preview');
+    if (host) host.innerHTML = avatarHTML({ ...currentUser, photo: null }, 96);
+};
 
 // Profile update
 window.updateProfile = async function () {
     const nameEl = document.getElementById('profile-name');
-    const newName = nameEl?.value.trim();
-    if (!newName) return showToast('Name cannot be empty', 'error');
+    const nameArEl = document.getElementById('profile-name-ar');
+    const nameEn = nameEl?.value.trim();
+    const nameAr = nameArEl?.value.trim();
+    if (!nameEn && !nameAr) {
+        return showToast(tt('Write at least one name.', 'اكتب اسم واحد على الأقل.'), 'error');
+    }
 
     showLoading();
     try {
-        await rtdb.ref(`users/students/${currentUser.id}`).update({ name: newName });
-        currentUser.name = newName;
+        const patch = { nameEn: nameEn || nameAr, nameAr: nameAr || nameEn, name: nameEn || nameAr };
+        if (studentPhotoDraft.photo !== undefined) patch.photo = studentPhotoDraft.photo;
+        await rtdb.ref(`users/students/${currentUser.id}`).update(patch);
+        Object.assign(currentUser, patch);
+        if (studentPhotoDraft.photo === null) currentUser.photo = null;
+        studentPhotoDraft = {};
 
+        renderStudentProfileCard(currentUser);
         const welcomeMsg = document.getElementById('welcome-msg');
         if (welcomeMsg) {
-            welcomeMsg.setAttribute('data-en', `Hello, ${newName}`);
-            welcomeMsg.setAttribute('data-ar', `مرحباً، ${newName}`);
+            welcomeMsg.setAttribute('data-en', `Hello, ${currentUser.nameEn || currentUser.name}`);
+            welcomeMsg.setAttribute('data-ar', `مرحباً، ${currentUser.nameAr || currentUser.name}`);
             if (window.ui) ui.translate(welcomeMsg);
         }
 
         const navName = document.getElementById('nav-user-name');
-        if (navName) navName.textContent = newName;
+        if (navName) navName.textContent = window.displayName(currentUser);
         const navAvatar = document.getElementById('nav-avatar');
-        if (navAvatar) navAvatar.textContent = getInitials(newName);
+        if (navAvatar) navAvatar.innerHTML = avatarHTML(currentUser, 32);
 
         hideLoading();
-        showToast('Profile updated!', 'success');
+        showToast(tt('Profile saved.','تم حفظ الملف الشخصي.'), 'success');
     } catch (e) {
         hideLoading();
-        showToast('Error updating profile', 'error');
+        showToast(tt('Could not save the profile.','تعذّر حفظ الملف الشخصي.'), 'error');
     }
 };
 
@@ -447,8 +847,11 @@ window.switchTab = function (tab) {
 };
 
 function escapeHTML(str) {
-    if (!str) return '';
-    const p = document.createElement('p');
-    p.textContent = str;
-    return p.innerHTML;
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }

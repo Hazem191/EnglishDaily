@@ -2,6 +2,21 @@
 <html lang="en">
 
 <head>
+    <script>
+        // Set the writing direction before first paint so an Arabic session never
+        // flashes an LTR layout, and so dir/lang are on the root element for the
+        // whole app rather than being patched in per page.
+        (function () {
+            try {
+                var lang = localStorage.getItem('lang') || 'ar';
+                var rtl = lang === 'ar';
+                document.documentElement.setAttribute('lang', lang);
+                document.documentElement.setAttribute('dir', rtl ? 'rtl' : 'ltr');
+                if (rtl) document.documentElement.classList.add('lang-ar');
+            } catch (e) { /* storage blocked: stay LTR */ }
+        })();
+    </script>
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Teacher Panel - Daily English</title>
@@ -13,8 +28,9 @@
     <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/style.css?v=20261221">
     <script src="js/db-service.js"></script>
+    <script src="js/reminders.js"></script>
     <script src="js/teacher.js"></script>
     <script src="js/ui-sync.js" defer></script>
 
@@ -61,10 +77,13 @@
             <div class="nav-links">
                 <a href="index.html" class="nav-link" data-en="Home" data-ar="الرئيسية">Home</a>
                 <div class="d-flex align-items-center gap-3">
-                    <span id="nav-user-name" class="gradient-text d-none d-md-block"
-                        style="font-weight:800; font-size:1.1rem;">Teacher</span>
+                    <button id="nav-profile-btn" class="nav-profile-btn d-none d-md-flex" type="button"
+                        onclick="showTab('database')" title="My account">
+                        <span id="nav-avatar"></span>
+                        <span id="nav-user-name" class="gradient-text">Teacher</span>
+                    </button>
                     <div class="d-flex align-items-center gap-2">
-                        <button class="control-btn" id="theme-toggle">🌙</button>
+                        <button class="control-btn" id="theme-toggle" aria-label="Switch theme" title="Switch theme"></button>
                         <button class="control-btn" id="lang-toggle">AR</button>
                     </div>
                     <button onclick="auth.signOut()" class="btn btn-outline btn-sm" data-en="Sign Out"
@@ -80,6 +99,7 @@
         <header class="animate-up" style="margin-bottom:40px;">
             <div class="flex-between flex-wrap gap-20">
                 <div>
+                    <div id="teacher-welcome" class="teacher-welcome"></div>
                     <h1 class="hero-title mb-1" style="font-size:2rem;" data-en="Teacher panel" data-ar="لوحة المعلم">
                         Teacher panel</h1>
                     <p class="text-muted" data-en="Publish today's quiz and review student scores."
@@ -124,6 +144,11 @@
                     data-ar="بنك الأسئلة">Question bank</button>
                 <button class="side-nav-btn dashboard-tab" data-tab="students" data-en="Students"
                     data-ar="الطلاب">Students</button>
+                <button class="side-nav-btn dashboard-tab" data-tab="pending">
+                    <span data-en="Waiting for approval" data-ar="طلاب في انتظار الموافقة">Waiting for approval</span>
+                    <span id="pending-count" class="pending-badge hidden">0</span></button>
+                <button class="side-nav-btn dashboard-tab" data-tab="ranking" data-en="Ranking & prizes"
+                    data-ar="الترتيب والجوايز">Ranking &amp; prizes</button>
                 <div style="margin:16px 0; border-top:1px solid var(--border);"></div>
                 <button class="side-nav-btn dashboard-tab" data-tab="database" id="btn-database" data-en="Settings"
                     data-ar="الإعدادات">Settings</button>
@@ -138,6 +163,10 @@
                         <p class="text-muted" style="margin-bottom: 20px;"
                             data-en="See who completed today's quiz and who is still pending."
                             data-ar="اعرف من أكمل اختبار اليوم ومن لم يكمل بعد.">See who completed today's quiz and who is still pending.</p>
+                        <div class="mb-3" style="max-width:260px;">
+                            <label class="form-label" data-en="Grade" data-ar="الصف">Grade</label>
+                            <select id="attendance-grade" class="form-input" onchange="updateAttendanceReport()"></select>
+                        </div>
                         <div id="attendance-report">
                             <div class="spinner" style="margin: 20px auto;"></div>
                         </div>
@@ -165,7 +194,7 @@
                                 <label class="form-label" data-en="Question Body" data-ar="نص السؤال">Question
                                     Body</label>
                                 <textarea id="q-text" class="form-input" rows="3" required
-                                    placeholder="What do you want to ask?"></textarea>
+                                    placeholder="اكتب السؤال هنا — مثال: She ___ to school every day." data-en="Type the question — e.g. She ___ to school every day." data-ar="اكتب السؤال هنا — مثال: She ___ to school every day."></textarea>
                             </div>
 
                             <div class="row g-3">
@@ -187,7 +216,7 @@
                                     <label class="form-label" data-en="Key/Answer"
                                         data-ar="الإجابة المفتاحية">Key/Answer</label>
                                     <input type="text" id="q-correct" class="form-input" required
-                                        placeholder="Exact correct value">
+                                        placeholder="اكتب الإجابة الصحيحة — مثال: goes" data-en="The correct answer — e.g. goes" data-ar="اكتب الإجابة الصحيحة — مثال: goes">
                                 </div>
                             </div>
 
@@ -195,15 +224,16 @@
                                 <div class="flex-between mb-2">
                                     <span class="form-label mb-0" data-en="Distractors (Options)"
                                         data-ar="الخيارات">Distractors (Options)</span>
-                                    <button type="button" class="btn btn-outline btn-sm" onclick="addOptionRow()">+
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="addOptionRow()"
+                                        data-en="+ Add" data-ar="+ إضافة">+
                                         Add</button>
                                 </div>
                                 <div id="options-list" style="display:flex; flex-direction:column; gap:8px;">
                                     <div class="option-input-row" style="display:flex; gap:10px; margin-bottom:10px;">
-                                        <input type="text" class="form-input option-value" placeholder="Option 1">
+                                        <input type="text" class="form-input option-value" placeholder="اكتب اختيار — مثال: go" data-en="Option — e.g. go" data-ar="اكتب اختيار — مثال: go">
                                     </div>
                                     <div class="option-input-row" style="display:flex; gap:10px; margin-bottom:10px;">
-                                        <input type="text" class="form-input option-value" placeholder="Option 2">
+                                        <input type="text" class="form-input option-value" placeholder="اكتب اختيار تاني — مثال: goes" data-en="Another option — e.g. goes" data-ar="اكتب اختيار تاني — مثال: goes">
                                     </div>
                                 </div>
                             </div>
@@ -216,15 +246,149 @@
                 </div>
 
                 <div id="tab-view-questions" class="tab-content hidden">
+                    <div id="question-editor"></div>
+                    <div class="bank-toolbar">
+                        <input type="search" id="bank-search" class="form-input" autocomplete="off"
+                            oninput="onBankFilter()" placeholder="ابحث في نص السؤال أو الإجابة"
+                            data-en="Search the question or the answer" data-ar="ابحث في نص السؤال أو الإجابة">
+                        <select id="bank-type" class="form-input" onchange="onBankFilter()">
+                            <option value="all" data-en="All categories" data-ar="كل التصنيفات">All categories</option>
+                            <option value="grammar" data-en="Grammar" data-ar="قواعد">Grammar</option>
+                            <option value="vocabulary" data-en="Vocabulary" data-ar="مفردات">Vocabulary</option>
+                            <option value="sentence-ordering" data-en="Sentence order" data-ar="ترتيب الجملة">Sentence order</option>
+                            <option value="error-correction" data-en="Error correction" data-ar="تصحيح الخطأ">Error correction</option>
+                            <option value="multiple-choice" data-en="Multiple choice" data-ar="اختيار من متعدد">Multiple choice</option>
+                        </select>
+                        <span id="bank-count" class="tag"></span>
+                    </div>
                     <div id="questions-list-container"></div>
                 </div>
 
                 <div id="tab-students" class="tab-content hidden">
+                    <div class="feature-card mb-4">
+                        <h3 class="mb-2" data-en="Add a student" data-ar="إضافة طالب">Add a student</h3>
+                        <p class="text-muted mb-3" data-en="The account you create here is approved straight away."
+                            data-ar="الحساب اللي بتعمليه هنا بيكون مقبول على طول.">The account you create here is approved straight away.</p>
+                        <form id="add-student-form" autocomplete="off">
+                            <div class="row g-3">
+                                <div class="col-md-4">
+                                    <input type="text" id="new-student-name" class="form-input" required
+                                        placeholder="اسم الطالب" data-en="Student name" data-ar="اسم الطالب">
+                                </div>
+                                <div class="col-md-4">
+                                    <input type="email" id="new-student-email" class="form-input" required dir="ltr"
+                                        placeholder="REDACTED" data-en="Email" data-ar="البريد الإلكتروني">
+                                </div>
+                                <div class="col-md-4">
+                                    <input type="text" id="new-student-password" class="form-input" required minlength="6" dir="ltr"
+                                        placeholder="كلمة مرور مؤقتة (6 حروف على الأقل)" data-en="Temporary password (6+ characters)" data-ar="كلمة مرور مؤقتة (6 حروف على الأقل)">
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label" data-en="Grade" data-ar="الصف">Grade</label>
+                                    <select id="new-student-grade" class="form-input"></select>
+                                </div>
+                            </div>
+                            <button type="submit" class="btn btn-primary mt-3" data-en="Add student" data-ar="إضافة الطالب">Add student</button>
+                        </form>
+                    </div>
+                    <div id="student-review"></div>
                     <div id="students-list-container"></div>
                 </div>
 
-                <div id="tab-database" class="tab-content hidden">
+                <div id="tab-pending" class="tab-content hidden">
+                    <div class="feature-card mb-4">
+                        <div class="flex-between flex-wrap gap-2 mb-3">
+                            <h3 class="mb-0" data-en="Students waiting for your approval" data-ar="طلاب في انتظار موافقتك">Students waiting for your approval</h3>
+                            <span id="pending-count-inline" class="tag"></span>
+                        </div>
+                        <p class="text-muted mb-3" data-en="A student who registers is not in your class until you approve. They cannot start an exam before that."
+                            data-ar="الطالب اللي بيعمل حساب مش بيتحسب في فصلك غير لما توافقي عليه. وقبل كده مش بيقدر يبدأ امتحان.">A student who registers is not in your class until you approve.</p>
+                        <div id="pending-list"></div>
+                    </div>
+                </div>
+
+                <div id="tab-ranking" class="tab-content hidden">
+                    <div class="feature-card mb-4">
+                        <div class="flex-between flex-wrap gap-2 mb-3">
+                            <h3 class="mb-0" data-en="Ranking by day" data-ar="الترتيب حسب اليوم">Ranking by day</h3>
+                            <div class="ranking-filters">
+                                <button type="button" class="btn btn-outline btn-sm ranking-range active" data-range="today"
+                                    onclick="setRankingRange('today')" data-en="Today" data-ar="اليوم">Today</button>
+                                <button type="button" class="btn btn-outline btn-sm ranking-range" data-range="week"
+                                    onclick="setRankingRange('week')" data-en="This week" data-ar="هذا الأسبوع">This week</button>
+                                <button type="button" class="btn btn-outline btn-sm ranking-range" data-range="all"
+                                    onclick="setRankingRange('all')" data-en="All time" data-ar="كل الوقت">All time</button>
+                                <select id="ranking-grade" class="form-input" style="max-width:180px;" onchange="setRankingGrade(this.value)"></select>
+                                <input type="date" id="ranking-date" class="form-input ranking-date" onchange="setRankingDate(this.value)">
+                            </div>
+                        </div>
+                        <div id="ranking-summary" class="ranking-summary"></div>
+                        <div id="ranking-table"></div>
+                    </div>
+
                     <div class="feature-card">
+                        <h3 class="mb-2" data-en="Calendar" data-ar="التقويم">Calendar</h3>
+                        <p class="text-muted mb-3" data-en="Each day shows how many submitted and who came first. Tap a day to open it."
+                            data-ar="كل يوم بيوضح عدد اللي سلّموا ومين كان الأول. اضغط على اليوم تفتحه.">Each day shows how many submitted and who came first. Tap a day to open it.</p>
+                        <div class="flex-between mb-3">
+                            <button type="button" class="btn btn-outline btn-sm" onclick="shiftCalendarMonth(-1)">‹</button>
+                            <strong id="calendar-title"></strong>
+                            <button type="button" class="btn btn-outline btn-sm" onclick="shiftCalendarMonth(1)">›</button>
+                        </div>
+                        <div id="calendar-grid" class="calendar-grid"></div>
+                    </div>
+                </div>
+
+                <div id="tab-database" class="tab-content hidden">
+                    <div class="feature-card mb-4">
+                        <h3 class="mb-2" data-en="A reminder for you" data-ar="تذكير لكِ">A reminder for you</h3>
+                        <p class="text-muted mb-3" data-en="A short verse or hadith with its reference. It changes each time you open this page."
+                            data-ar="آية أو حديث قصير بمرجعه. بيتغير كل مرة تفتحي الصفحة.">A short verse or hadith with its reference. It changes each time you open this page.</p>
+                        <div id="teacher-reminder"></div>
+                    </div>
+
+                    <div class="feature-card">
+                        <h3 class="mb-2" data-en="My profile" data-ar="ملفي الشخصي">My profile</h3>
+                        <p class="text-muted mb-4" data-en="Your photo and the two names students see: one in Arabic, one in English."
+                            data-ar="صورتك والاسمين اللي الطلاب يشوفوهم: واحد بالعربي وواحد بالإنجليزي.">Your photo and the two names students see: one in Arabic, one in English.</p>
+                        <div class="profile-photo-row">
+                            <div id="teacher-avatar-preview"></div>
+                            <div>
+                                <div class="d-flex gap-2 flex-wrap">
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="changeTeacherPhoto()"
+                                        data-en="Upload photo" data-ar="ارفع صورة">Upload photo</button>
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="removeTeacherPhoto()"
+                                        data-en="Remove photo" data-ar="احذف الصورة">Remove photo</button>
+                                </div>
+                                <p class="text-muted mt-2 mb-0" style="font-size:0.8rem;"
+                                    data-en="Square crop, 256 pixels, JPEG under 100 KB. Without a photo your initials show."
+                                    data-ar="تقطيع مربع، 256 بكسل، JPEG أقل من 100 كيلوبايت. من غير صورة تظهر الحروف الأولى من اسمك.">Square crop, 256 pixels, JPEG under 100 KB.</p>
+                            </div>
+                        </div>
+                        <div class="row g-3 mt-1">
+                            <div class="col-md-6">
+                                <label class="form-label" data-en="Arabic name" data-ar="الاسم بالعربي">Arabic name</label>
+                                <input type="text" id="teacher-name-ar" class="form-input" dir="rtl"
+                                    placeholder="مثال: REDACTED" data-en="e.g. REDACTED" data-ar="مثال: REDACTED">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" data-en="English name" data-ar="الاسم بالإنجليزي">English name</label>
+                                <input type="text" id="teacher-name-en" class="form-input" dir="ltr"
+                                    placeholder="e.g. Sara Ahmed" data-en="e.g. Sara Ahmed" data-ar="e.g. Sara Ahmed">
+                            </div>
+                        </div>
+                        <button type="button" class="btn btn-primary mt-3" onclick="saveTeacherProfile()"
+                            data-en="Save profile" data-ar="حفظ الملف الشخصي">Save profile</button>
+                    </div>
+
+                    <div class="feature-card mt-4">
+                        <h3 class="mb-2" data-en="Grades" data-ar="الصفوف">Grades</h3>
+                        <p class="text-muted mb-3" data-en="The grades of your school. Each exam, student and result belongs to one of them."
+                            data-ar="صفوف مدرستك. كل امتحان وطالب ونتيجة بيتبعوا واحد منهم.">The grades of your school. Each exam, student and result belongs to one of them.</p>
+                        <div id="grades-editor"></div>
+                    </div>
+
+                    <div class="feature-card mt-4">
                         <h3 class="mb-2" data-en="System Controls" data-ar="تحكم النظام">System Controls</h3>
                         <p class="text-muted mb-4" data-en="Manage the core database and session states."
                             data-ar="إدارة قاعدة البيانات وحالات الجلسة.">Manage the core database and session states.
@@ -240,18 +404,39 @@
                     </div>
 
                     <div class="feature-card mt-4">
+                        <h3 class="mb-2" data-en="Change my password" data-ar="تغيير كلمة المرور">Change my password</h3>
+                        <p class="text-muted mb-4" data-en="Update the password you use to sign in to this teacher panel."
+                            data-ar="حدّث كلمة المرور التي تستخدمها للدخول إلى لوحة المعلم.">Update the password you use to sign in to this teacher panel.</p>
+                        <form id="change-password-form" autocomplete="off">
+                            <div class="row g-3">
+                                <div class="col-md-4">
+                                    <input type="password" id="cp-current" class="form-input" required dir="ltr" autocomplete="current-password" placeholder="اكتب كلمة المرور الحالية" data-en="Current password" data-ar="اكتب كلمة المرور الحالية" data-en="Current password" data-ar="كلمة المرور الحالية">
+                                </div>
+                                <div class="col-md-4">
+                                    <input type="password" id="cp-new" class="form-input" required minlength="8" dir="ltr" autocomplete="new-password" placeholder="اكتب كلمة مرور جديدة (8 حروف على الأقل)" data-en="New password (8+ characters)" data-ar="اكتب كلمة مرور جديدة (8 حروف على الأقل)" data-en="New password" data-ar="كلمة المرور الجديدة">
+                                </div>
+                                <div class="col-md-4">
+                                    <input type="password" id="cp-confirm" class="form-input" required minlength="8" dir="ltr" autocomplete="new-password" placeholder="اكتب كلمة المرور الجديدة تاني" data-en="Repeat the new password" data-ar="اكتب كلمة المرور الجديدة تاني" data-en="Confirm new password" data-ar="تأكيد كلمة المرور الجديدة">
+                                </div>
+                            </div>
+                            <div id="cp-message" class="form-message" role="status" aria-live="polite"></div>
+                            <button type="submit" class="btn btn-primary mt-3" id="btn-change-password" data-en="Update password" data-ar="تحديث كلمة المرور">Update password</button>
+                        </form>
+                    </div>
+
+                    <div class="feature-card mt-4">
                         <h3 class="mb-2" data-en="Add Teacher Account" data-ar="إضافة حساب مدرس">Add Teacher Account</h3>
                         <p class="text-muted mb-4" data-en="Create a new teacher/admin account." data-ar="إنشاء حساب مدرس/مسؤول جديد.">Create a new teacher/admin account.</p>
                         <form id="add-teacher-form">
                             <div class="row g-3">
                                 <div class="col-md-5">
-                                    <input type="text" id="teacher-name" class="form-input" required placeholder="Name" data-en="Name" data-ar="الاسم">
+                                    <input type="text" id="teacher-name" class="form-input" required placeholder="اكتب اسم المدرس — مثال: أ. محمد أحمد" data-en="Teacher name — e.g. Mr Ahmed" data-ar="اكتب اسم المدرس — مثال: أ. محمد أحمد">
                                 </div>
                                 <div class="col-md-4">
-                                    <input type="email" id="teacher-email" class="form-input" required placeholder="Email" data-en="Email" data-ar="البريد الإلكتروني">
+                                    <input type="email" id="teacher-email" class="form-input" required placeholder="اكتب بريد المدرس" data-en="Teacher email" data-ar="اكتب بريد المدرس" dir="ltr">
                                 </div>
                                 <div class="col-md-3">
-                                    <input type="password" id="teacher-password" class="form-input" required placeholder="Password" minlength="6" data-en="Password" data-ar="كلمة المرور">
+                                    <input type="password" id="teacher-password" class="form-input" required placeholder="اكتب كلمة مرور 6 حروف أو أكتر" minlength="6" data-en="At least 6 characters" data-ar="اكتب كلمة مرور 6 حروف أو أكتر" dir="ltr">
                                 </div>
                             </div>
                             <button type="submit" class="btn btn-primary mt-3" id="btn-add-teacher" data-en="Add Teacher" data-ar="إضافة مدرس">Add Teacher</button>

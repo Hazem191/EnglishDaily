@@ -1,38 +1,37 @@
 const express = require('express');
-const fs = require('fs');
 const path = require('path');
+
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 /**
- * DEV-ONLY static server.
- * WARNING: This serves db.json without authentication or file locking.
- * For production and multi-user sync, use PHP: `php -S localhost:8080`
- * which enables the secured api.php bridge. See README.md.
+ * Local development server.
+ *
+ * Serves the static pages and mounts the same serverless handlers that run on
+ * Vercel (api/db.js, api/auth.js, api/health.js), so the local app behaves like
+ * production: signed session cookies, server-side merge, real persistence.
+ *
+ * Storage: Upstash/Vercel KV when the env vars are set, otherwise a local JSON
+ * file at data/db.local.json (seeded from db.json on first run).
  */
 
 app.use(express.json({ limit: '50mb' }));
-app.use(express.static(__dirname));
 
-// API to get database
-app.get('/api/db', (req, res) => {
-    fs.readFile(path.join(__dirname, 'db.json'), 'utf8', (err, data) => {
-        if (err) return res.status(500).send("Error reading file");
-        res.json(JSON.parse(data));
-    });
-});
+const dbHandler = require('./api/db');
+const authHandler = require('./api/auth');
+const healthHandler = require('./api/health');
 
-// API to save database
-app.post('/api/db', (req, res) => {
-    const data = JSON.stringify(req.body, null, 4);
-    fs.writeFile(path.join(__dirname, 'db.json'), data, 'utf8', (err) => {
-        if (err) return res.status(500).send("Error writing file");
-        console.log("📁 db.json updated successfully!");
-        res.send("Success");
-    });
-});
+app.all('/api/db', (req, res) => dbHandler(req, res));
+app.all('/api/auth', (req, res) => authHandler(req, res));
+app.all('/api/health', (req, res) => healthHandler(req, res));
+// Legacy path kept so the client's fallback probe works locally too.
+app.all('/api.php', (req, res) => dbHandler(req, res));
+
+app.use(express.static(__dirname, { extensions: ['html'] }));
 
 app.listen(PORT, () => {
-    console.log(`🚀 Server running at http://localhost:${PORT}`);
-    console.log(`📝 Changes will now be automatically saved to db.json`);
+  const { storeKind, LOCAL_DB_FILE } = require('./lib/db-store');
+  const where = storeKind() === 'redis' ? 'Upstash / Vercel KV' : LOCAL_DB_FILE;
+  console.log(`Daily English running at http://localhost:${PORT}`);
+  console.log(`Data store: ${where}`);
 });

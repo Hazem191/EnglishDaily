@@ -1,118 +1,106 @@
 # Daily English (Daily5MinutesEnglish)
 
-A bilingual micro-learning web app for daily 5-minute English quizzes. Students complete shared daily challenges; teachers curate questions and publish exams.
+A bilingual (English / Arabic) micro-learning app for daily five-minute English
+quizzes. Students take one shared quiz per day; teachers manage the question
+bank, publish the exam and follow results.
 
-## Quick Start (Recommended)
-
-Requires **PHP 7.4+** for multi-user data sync via `api.php`.
-
-```bash
-cd Daily5MinutesEnglish
-php -S localhost:8080
-```
-
-Open [http://localhost:8080](http://localhost:8080)
-
-### Default Teacher Account
-
-| Field | Value |
-|-------|-------|
-| Email | `REDACTED` |
-| Password | Set in `db.json` (contact project owner for initial password) |
-
-Passwords are stored as SHA-256 hashes. If upgrading from a legacy plain-text seed, run:
-
-```bash
-node scripts/migrate-db-passwords.js
-```
-
-Teacher login: [http://localhost:8080/admin-login.html](http://localhost:8080/admin-login.html)
-
-## Alternative: Node Dev Server
+## Run it locally
 
 ```bash
 npm install
 npm start
 ```
 
-> **Warning**: The Node server (`server.js`) serves static files only and does **not** provide the secured `api.php` sync bridge. Use PHP for full functionality.
+Open <http://localhost:3000>. No database setup is needed: the server seeds
+itself from `db.json` into `data/db.local.json` and keeps writing there.
 
-## Production Deployment
+| Page | Purpose |
+|------|---------|
+| `index.html` | Landing page |
+| `login.html` | Student sign in / registration |
+| `admin-login.html` | Teacher sign in |
+| `student.html` | Daily quiz, profile, points |
+| `teacher.html` | Exam builder, question bank, students, settings |
+| `leaderboard.html` | Class rankings |
 
-### Option A — Vercel (recommended for Git deploy)
-
-The repo includes a Vercel serverless API (`api/db.js`) with **Upstash Redis** for persistent storage. Client code still calls `api.php`; `vercel.json` rewrites that path to the serverless handler.
-
-**One-time setup**
-
-1. Push the repo to GitHub (`Hazem191/EnglishDaily`)
-2. Go to [vercel.com/new](https://vercel.com/new) → Import the repository
-3. **Root Directory**: `Daily5MinutesEnglish`
-4. **Framework Preset**: Other (no build command)
-5. Deploy once (static files + API routes)
-
-**Enable persistent data (required)**
-
-1. In the Vercel project → **Storage** / **Marketplace** → add **Upstash Redis**
-2. Link the Redis database to this project (Production + Preview)
-3. **Settings → Environment Variables** → add:
-   - `API_SECRET` = `daily-english-secure-2025-key` (or your own secret; must match `js/db-service.js`)
-4. **Redeploy** the project
-
-**Seed Redis from existing data (optional)**
+The teacher account comes from `db.json`. To set its password:
 
 ```bash
-npm install
-npx vercel link
-npx vercel env pull .env.local
-npm run seed:kv
+node scripts/set-password.js REDACTED "a-new-password"
 ```
 
-On first API request, Redis is also auto-seeded from `db.json` if empty.
+## How sign-in works
 
-**Local Vercel preview**
+* `POST /api/auth` verifies the password (SHA-256 hash, server-side) and sets a
+  signed, HttpOnly session cookie.
+* `GET /api/db` returns the class data to a signed-in user, and a public
+  leaderboard (names and points only) to a signed-out visitor.
+* `POST /api/db` is refused without a session. The server decides what each
+  role may change:
+  * **teacher** - questions, exam settings, student profiles, results, new
+    teacher accounts (`POST /api/auth` with `action: "create-teacher"`).
+  * **student** - their own name and their own result for a day that has no
+    result yet. Points are always recomputed on the server from the saved
+    results, so a second tab or a second device cannot add points twice.
+* `POST /api/auth` with `action: "session"` reports the current user, so a
+  login survives clearing site data. `action: "logout"` clears the cookie.
+
+`SESSION_SECRET` signs the cookie. Set it in production; changing it signs
+everybody out.
+
+## Storage
+
+`lib/db-store.js` picks the first store that is configured:
+
+1. `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (Upstash, Vercel Marketplace)
+2. `KV_REST_API_URL` + `KV_REST_API_TOKEN` (Vercel KV)
+3. `REDIS_URL` (any Redis over TCP)
+4. otherwise a local JSON file at `data/db.local.json`
+
+The whole class document lives under the key `daily_english_db`, with up to five
+timestamped backups under `daily_english_backup:*`.
+
+## Deploy on Vercel
+
+1. Import the repository and set **Root Directory** to `Daily5MinutesEnglish`.
+2. Framework preset: **Other**, no build command.
+3. Add storage: **Storage → Upstash Redis** (or Vercel KV), linked to
+   Production and Preview.
+4. Add `SESSION_SECRET` under **Settings → Environment Variables**.
+5. Redeploy.
+
+`vercel.json` routes `/api/*` to the serverless handlers in `api/`.
+
+> The API used to be protected by a shared key that shipped inside
+> `js/db-service.js`. If a deployment still answers `401 Unauthorized` on
+> `/api/db`, that is the old build: redeploy the current code. There is no
+> client-side key to keep in sync any more.
+
+## Tests
 
 ```bash
-npm install -g vercel
-vercel dev
+npm run test:e2e
 ```
 
-> `db.json` and `/backups/` are blocked on Vercel via `vercel.json` rewrites.
+Playwright drives the real server on port 3100 with a throwaway data directory
+(`.test-data`, wiped at the start of every run) and a known teacher password.
+It needs Chrome; on a machine without it run `npx playwright install chromium`
+and set `E2E_BROWSER_CHANNEL=` to use the bundled browser.
 
----
+The suite covers: registration and login, taking a quiz, the result screen,
+points surviving a fresh browser profile, the leaderboard, the double-submit
+guard, a teacher seeing a submission, adding a question, publishing an exam,
+creating a teacher account that can sign in, signing out, and anonymous writes
+being refused.
 
-### Option B — Apache + PHP shared hosting
-
-1. Upload all files to your web root
-2. Ensure `.htaccess` is active (blocks direct `db.json` access)
-3. Ensure `api.php` and `db.json` are writable by PHP
-4. Access the app via your domain
-
-`render.yaml` is for optional Node static hosting only — use Vercel or PHP for production sync.
-
-## Project Structure
+## Project layout
 
 ```
-index.html          Landing page
-login.html          Student login + registration
-admin-login.html    Teacher login
-student.html        Student dashboard (quiz + profile)
-teacher.html        Teacher hub
-leaderboard.html    Rankings
-api.php             JSON database bridge (production)
-db.json             Data store
-js/                 Application modules
-css/style.css       Global styles
+api/            serverless handlers: auth.js, db.js, health.js
+lib/            db-store.js (Redis or file), db-merge.js (write rules), session.js
+js/             db-service.js (client data layer) + one module per page
+css/style.css   single stylesheet, light and dark themes, RTL
+tests/e2e/      Playwright flows
+scripts/        seed sync, password reset
+db.json         seed data
 ```
-
-## Validation
-
-See [specs/001-daily-english-platform/quickstart.md](specs/001-daily-english-platform/quickstart.md) for end-to-end test scenarios.
-
-## Spec Kit
-
-This project uses [GitHub Spec Kit](https://github.com/github/spec-kit) for spec-driven development:
-
-- Spec: `specs/001-daily-english-platform/spec.md`
-- Plan: `specs/001-daily-english-platform/plan.md`
-- Tasks: `specs/001-daily-english-platform/tasks.md`

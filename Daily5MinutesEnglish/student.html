@@ -2,6 +2,23 @@
 <html lang="en">
 
 <head>
+    <script>
+        // Set the writing direction before first paint so an Arabic session never
+        // flashes an LTR layout, and so dir/lang are on the root element for the
+        // whole app rather than being patched in per page.
+        (function () {
+            try {
+                // The student side opens in Arabic like the teacher panel does;
+                // a saved choice from the toggle always wins.
+                var lang = localStorage.getItem('lang') || 'ar';
+                var rtl = lang === 'ar';
+                document.documentElement.setAttribute('lang', lang);
+                document.documentElement.setAttribute('dir', rtl ? 'rtl' : 'ltr');
+                if (rtl) document.documentElement.classList.add('lang-ar');
+            } catch (e) { /* storage blocked: stay LTR */ }
+        })();
+    </script>
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Student Dashboard - Daily English</title>
@@ -10,10 +27,11 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/style.css?v=20261221">
 
 
     <script src="js/db-service.js"></script>
+    <script src="js/reminders.js"></script>
     <script src="js/student.js"></script>
     <script src="js/ui-sync.js" defer></script>
 </head>
@@ -30,13 +48,18 @@
                 <a href="index.html" class="nav-link" data-en="Home" data-ar="الرئيسية">Home</a>
                 <a href="leaderboard.html" class="nav-link" data-en="Rankings" data-ar="الترتيب">Rankings</a>
                 <div class="d-flex align-items-center gap-3">
+                    <button id="nav-profile-btn" class="nav-profile-btn d-none d-md-flex" type="button"
+                        onclick="switchTab('profile')" title="My account">
+                        <span id="nav-avatar"></span>
+                        <span id="nav-user-name">Student</span>
+                    </button>
                     <div class="score-display-pill d-none d-md-flex">
                         <div class="pulse-dot"></div>
                         <span id="nav-score-display" style="font-weight:700; font-size:0.85rem; color:var(--primary);">0
                             pts</span>
                     </div>
                     <div class="d-flex align-items-center gap-2">
-                        <button class="control-btn" id="theme-toggle">🌙</button>
+                        <button class="control-btn" id="theme-toggle" aria-label="Switch theme" title="Switch theme"></button>
                         <button class="control-btn" id="lang-toggle">AR</button>
                     </div>
                     <button onclick="auth.signOut()" class="btn btn-outline btn-sm" data-en="Sign Out"
@@ -53,8 +76,8 @@
             <div class="flex-between flex-wrap gap-20">
                 <div>
                     <h1 id="welcome-msg" class="hero-title mb-1" style="font-size:2rem; font-weight:700;">Welcome</h1>
-                    <p class="text-muted" data-en="Today's quiz takes about five minutes."
-                        data-ar="اختبار اليوم يستغرق حوالي خمس دقائق.">Today's quiz takes about five minutes.</p>
+                    <p class="text-muted" id="quiz-intro" data-en="Today's quiz won't take long."
+                        data-ar="اختبار اليوم مش هياخد من وقتك كتير.">Today's quiz won't take long.</p>
                 </div>
             </div>
         </header>
@@ -98,18 +121,61 @@
                 <div class="col-lg-7">
                     <div class="feature-card h-100">
                         <h3 class="mb-4" data-en="Account Information" data-ar="معلومات الحساب">Account Information</h3>
+                        <div class="profile-photo-row">
+                            <div id="student-avatar-preview"></div>
+                            <div>
+                                <div class="d-flex gap-2 flex-wrap">
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="changeStudentPhoto()"
+                                        data-en="Upload photo" data-ar="ارفع صورة">Upload photo</button>
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="removeStudentPhoto()"
+                                        data-en="Remove photo" data-ar="احذف الصورة">Remove photo</button>
+                                </div>
+                                <p class="text-muted mt-2 mb-0" style="font-size:0.8rem;"
+                                    data-en="Square crop, 256 pixels, JPEG under 100 KB. Without a photo your initials show."
+                                    data-ar="تقطيع مربع، 256 بكسل، JPEG أقل من 100 كيلوبايت. من غير صورة تظهر الحروف الأولى من اسمك.">Square crop, 256 pixels, JPEG under 100 KB.</p>
+                            </div>
+                        </div>
                         <div class="form-group">
-                            <label class="form-label" data-en="Display Name" data-ar="الاسم المعروض">Display
-                                Name</label>
-                            <input type="text" id="profile-name" class="form-input" placeholder="Your Name">
+                            <label class="form-label" data-en="Arabic name" data-ar="الاسم بالعربي">Arabic name</label>
+                            <input type="text" id="profile-name-ar" class="form-input" dir="rtl" placeholder="مثال: محمد أحمد" data-en="e.g. محمد أحمد" data-ar="مثال: محمد أحمد">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" data-en="English name" data-ar="الاسم بالإنجليزي">English name</label>
+                            <input type="text" id="profile-name" class="form-input" dir="ltr" placeholder="e.g. Mohamed Ahmed" data-en="e.g. Mohamed Ahmed" data-ar="e.g. Mohamed Ahmed">
                         </div>
                         <div class="form-group">
                             <label class="form-label" data-en="Email Address" data-ar="البريد الإلكتروني">Email
                                 Address</label>
-                            <input type="email" id="profile-email" class="form-input" disabled style="opacity:0.6;">
+                            <input type="email" id="profile-email" class="form-input" disabled style="opacity:0.6;" dir="ltr">
                         </div>
                         <button class="btn btn-primary w-100" onclick="updateProfile()" data-en="Save changes"
                             data-ar="حفظ التغييرات">Save changes</button>
+                    </div>
+
+                    <div class="feature-card mt-4">
+                        <h3 class="mb-2" data-en="Change my password" data-ar="تغيير كلمة المرور">Change my password</h3>
+                        <p class="text-muted mb-3" data-en="Pick a new password for your student account."
+                            data-ar="اختار كلمة مرور جديدة لحساب الطالب بتاعك.">Pick a new password for your student account.</p>
+                        <form id="student-change-password-form" autocomplete="off">
+                            <div class="form-group">
+                                <label class="form-label" data-en="Current password" data-ar="كلمة المرور الحالية">Current password</label>
+                                <input type="password" id="scp-current" class="form-input" required dir="ltr" autocomplete="current-password"
+                                    placeholder="اكتب كلمة المرور الحالية" data-en="Enter your current password" data-ar="اكتب كلمة المرور الحالية">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" data-en="New password" data-ar="كلمة المرور الجديدة">New password</label>
+                                <input type="password" id="scp-new" class="form-input" required minlength="8" dir="ltr" autocomplete="new-password"
+                                    placeholder="اكتب كلمة مرور جديدة (8 حروف على الأقل)" data-en="New password (8+ characters)" data-ar="اكتب كلمة مرور جديدة (8 حروف على الأقل)">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" data-en="Confirm new password" data-ar="تأكيد كلمة المرور الجديدة">Confirm new password</label>
+                                <input type="password" id="scp-confirm" class="form-input" required minlength="8" dir="ltr" autocomplete="new-password"
+                                    placeholder="اكتب كلمة المرور الجديدة تاني" data-en="Repeat the new password" data-ar="اكتب كلمة المرور الجديدة تاني">
+                            </div>
+                            <div id="scp-message" class="form-message" role="status" aria-live="polite"></div>
+                            <button type="submit" class="btn btn-primary w-100 mt-3" id="btn-student-change-password"
+                                data-en="Update password" data-ar="تحديث كلمة المرور">Update password</button>
+                        </form>
                     </div>
                 </div>
                 <div class="col-lg-5">

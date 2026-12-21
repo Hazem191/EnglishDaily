@@ -2,6 +2,21 @@
 <html lang="en">
 
 <head>
+    <script>
+        // Set the writing direction before first paint so an Arabic session never
+        // flashes an LTR layout, and so dir/lang are on the root element for the
+        // whole app rather than being patched in per page.
+        (function () {
+            try {
+                var lang = localStorage.getItem('lang') || 'ar';
+                var rtl = lang === 'ar';
+                document.documentElement.setAttribute('lang', lang);
+                document.documentElement.setAttribute('dir', rtl ? 'rtl' : 'ltr');
+                if (rtl) document.documentElement.classList.add('lang-ar');
+            } catch (e) { /* storage blocked: stay LTR */ }
+        })();
+    </script>
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Portal - Daily English</title>
@@ -10,7 +25,7 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/style.css?v=20261221">
     <script src="js/db-service.js"></script>
     <script src="js/auth.js"></script>
     <script src="js/ui-sync.js" defer></script>
@@ -26,7 +41,7 @@
             <div class="nav-links">
                 <a href="index.html" class="nav-link" data-en="Home" data-ar="الرئيسية">Home</a>
                 <div class="d-flex align-items-center gap-2">
-                    <button class="control-btn" id="theme-toggle">🌙</button>
+                    <button class="control-btn" id="theme-toggle" aria-label="Switch theme" title="Switch theme"></button>
                     <button class="control-btn" id="lang-toggle">AR</button>
                 </div>
             </div>
@@ -46,21 +61,14 @@
         <form id="admin-login-form">
             <div class="form-group" style="margin-bottom:24px;">
                 <label class="form-label" data-en="Email" data-ar="البريد الإلكتروني">Email</label>
-                <input type="email" id="admin-email" class="form-input" placeholder="REDACTED"
-                    autocomplete="email" autocapitalize="none" autocorrect="off" inputmode="email" required>
+                <input type="email" id="admin-email" class="form-input" placeholder="اكتب بريد المعلم" data-en="Enter the teacher email" data-ar="اكتب بريد المعلم"
+                    autocomplete="email" autocapitalize="none" autocorrect="off" inputmode="email" required dir="ltr">
             </div>
             <div class="form-group" style="margin-bottom:32px;">
                 <label class="form-label" data-en="Secure Password" data-ar="كلمة السر">Secure Password</label>
                 <div class="pass-wrapper">
-                    <input type="password" id="admin-password" class="form-input" placeholder="••••••••"
-                        autocomplete="current-password" required>
-                    <button type="button" class="pass-toggle" onclick="togglePasswordView('admin-password', this)">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
-                            stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                            <circle cx="12" cy="12" r="3"></circle>
-                        </svg>
-                    </button>
+                    <input type="password" id="admin-password" class="form-input" placeholder="اكتب كلمة المرور" data-en="Enter your password" data-ar="اكتب كلمة المرور"
+                        autocomplete="current-password" required dir="ltr">
                 </div>
             </div>
             <div id="admin-error" class="form-error"></div>
@@ -70,7 +78,7 @@
 
         <div class="text-center mt-4">
             <a href="login.html" class="text-dim small" data-en="← Back to Student Login"
-                data-ar="← العودة لدخول الطلاب">← Back to Student Login</a>
+                data-ar="العودة لدخول الطلاب →">← Back to Student Login</a>
         </div>
     </div>
 

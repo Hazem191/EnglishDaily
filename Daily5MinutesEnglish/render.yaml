@@ -1,7 +1,5 @@
-# NOTE: Production deployment should use Apache + PHP (api.php) for data sync.
-# This Render config is for optional Node static hosting only — sync features
-# require api.php. See README.md for PHP deployment instructions.
-
+# Optional Node hosting (Render). The Express server serves the pages and the
+# same API handlers that run on Vercel, so no PHP bridge is needed any more.
 services:
   - type: web
     name: daily5minutesenglish
@@ -9,3 +7,6 @@ services:
     plan: free
     buildCommand: npm install
     startCommand: node server.js
+    envVars:
+      - key: SESSION_SECRET
+        generateValue: true

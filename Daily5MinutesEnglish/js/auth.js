@@ -7,16 +7,24 @@
 document.addEventListener('DOMContentLoaded', () => {
 
     // ── If already logged in, redirect immediately ──
+    // On the teacher sign-in page a student session must NOT bounce the visitor
+    // away: a teacher has to be able to sign in from a shared phone.
+    const isTeacherLoginPage = !!document.getElementById('admin-login-form');
     auth.onAuthStateChanged(async (user) => {
         if (!user) { hideLoading(); return; }
         try {
             // Wait for DB to be fully loaded before reading it (race-condition fix)
             await DB.initPromise;
             const data = DB.get();
-            if (data.users?.admins?.[user.uid] || user.role === 'teacher') {
+            const isTeacher = !!(data.users?.admins?.[user.uid] || user.role === 'teacher');
+            const isStudent = !!(data.users?.students?.[user.uid] || user.role === 'student');
+
+            if (isTeacherLoginPage && !isTeacher) { hideLoading(); return; }
+
+            if (isTeacher) {
                 window.location.href = 'teacher.html'; return;
             }
-            if (data.users?.students?.[user.uid] || user.role === 'student') {
+            if (isStudent) {
                 window.location.href = 'student.html'; return;
             }
         } catch (e) { console.error('Auth redirect check:', e); }
@@ -25,6 +33,34 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ── Tab Switching ──
     const loginTab = document.getElementById('tab-login');
+    // The grade list is hers to edit, so the register form reads it from the
+    // server instead of carrying a copy of the three defaults.
+    (async () => {
+        const sel = document.getElementById('register-grade');
+        if (!sel) return;
+        let grades = [];
+        try {
+            const res = await fetch('/api/db', { credentials: 'same-origin' });
+            const body = await res.json();
+            grades = Array.isArray(body?.config?.grades) ? body.config.grades : [];
+        } catch (e) { grades = []; }
+        if (!grades.length) {
+            grades = [
+                { id: 'p1', nameEn: 'First primary', nameAr: 'أولى ابتدائي' },
+                { id: 'p2', nameEn: 'Second primary', nameAr: 'تانية ابتدائي' },
+                { id: 'p3', nameEn: 'Third primary', nameAr: 'تالتة ابتدائي' },
+                { id: 'p4', nameEn: 'Fourth primary', nameAr: 'رابعة ابتدائي' },
+                { id: 'p5', nameEn: 'Fifth primary', nameAr: 'خامسة ابتدائي' },
+                { id: 'p6', nameEn: 'Sixth primary', nameAr: 'سادسة ابتدائي' },
+                { id: 'g1', nameEn: 'First prep', nameAr: 'أولى إعدادي' },
+                { id: 'g2', nameEn: 'Second prep', nameAr: 'تانية إعدادي' },
+                { id: 'g3', nameEn: 'Third prep', nameAr: 'تالتة إعدادي' }
+            ];
+        }
+        const isAr = window.currentLang ? window.currentLang() === 'ar' : false;
+        sel.innerHTML = grades.map((g) => `<option value="${g.id}">${isAr ? (g.nameAr || g.nameEn) : (g.nameEn || g.nameAr)}</option>`).join('');
+    })();
+
     const registerTab = document.getElementById('tab-register');
     const loginForm = document.getElementById('login-form');
     const registerForm = document.getElementById('register-form');
@@ -56,12 +92,14 @@ document.addEventListener('DOMContentLoaded', () => {
             errorEl.textContent = '';
 
             if (!email || !password) {
-                errorEl.textContent = 'Please fill in all fields.';
+                errorEl.textContent = window.tt ? tt('Please fill in all fields.', 'املأ كل الحقول.') : 'Please fill in all fields.';
                 return;
             }
 
             submitBtn.disabled = true;
-            submitBtn.innerHTML = '<div class="spinner spinner-sm"></div> Signing in...';
+            submitBtn.innerHTML = '<div class="spinner spinner-sm"></div><span>'
+                + (window.ui?.lang === 'ar' ? 'جاري الدخول…' : 'Signing in…')
+                + '</span>';
 
             try {
                 await DB.initPromise;
@@ -74,7 +112,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const role = credential.role || credential.user?.role;
 
                 if (role === 'teacher') {
-                    showToast('Welcome back.', 'success');
+                    showToast(tt('Signed in.','تم تسجيل الدخول.'), 'success');
                     setTimeout(() => window.location.href = 'teacher.html', 600);
                     return;
                 }
@@ -86,17 +124,22 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
 
-                errorEl.textContent = 'Incorrect email or password.';
+                errorEl.textContent = window.tt ? tt('Incorrect email or password.', 'البريد أو كلمة المرور غير صحيحة.') : 'Incorrect email or password.';
                 localStorage.removeItem('logged_user');
                 auth.currentUser = null;
             } catch (error) {
                 console.error('Login error:', error);
+                const isAr = window.ui?.lang === 'ar';
+                const en = (ar, e) => (isAr ? ar : e);
                 const msgs = {
-                    'auth/wrong-password': 'Incorrect email or password.',
-                    'auth/invalid-email': 'Invalid email address.',
-                    'auth/too-many-requests': 'Too many attempts. Try again later.',
-                    'auth/invalid-credential': 'Incorrect email or password.',
-                    'auth/user-not-found': 'Incorrect email or password.',
+                    'auth/suspended': window.ui?.lang === 'ar'
+                        ? 'حسابك موقوف. كلّم المعلمة.'
+                        : 'Your account is suspended. Talk to your teacher.',
+                    'auth/wrong-password': en('البريد أو كلمة المرور غير صحيحة.', 'Incorrect email or password.'),
+                    'auth/invalid-email': en('البريد الإلكتروني غير صحيح.', 'Invalid email address.'),
+                    'auth/too-many-requests': en('محاولات كتير. جرّب بعد شوية.', 'Too many attempts. Try again later.'),
+                    'auth/invalid-credential': en('البريد أو كلمة المرور غير صحيحة.', 'Incorrect email or password.'),
+                    'auth/user-not-found': en('البريد أو كلمة المرور غير صحيحة.', 'Incorrect email or password.'),
                     'auth/network': window.ui?.lang === 'ar'
                         ? 'تعذر الاتصال بالسيرفر. تحقق من الإنترنت وحاول مرة أخرى.'
                         : 'Cannot reach server. Check your internet connection.',
@@ -107,11 +150,15 @@ document.addEventListener('DOMContentLoaded', () => {
                         ? 'افتح الموقع عبر HTTPS (الرابط الرسمي على Vercel).'
                         : 'Open the site via HTTPS (official Vercel link).',
                 };
-                errorEl.textContent = msgs[error.code] || 'Incorrect email or password.';
+                errorEl.textContent = msgs[error.code] || en('البريد أو كلمة المرور غير صحيحة.', 'Incorrect email or password.');
             } finally {
+                /* Put the button back exactly as it was: the login button says
+                   "Sign in" / "دخول", never the landing-page call to action. */
                 submitBtn.disabled = false;
-                submitBtn.innerHTML = '<span data-en="Ready to Learn →" data-ar="بدء التعلم ←">Ready to Learn →</span>';
-                if (window.ui) ui.translate(submitBtn);
+                submitBtn.innerHTML = '';
+                submitBtn.textContent = (window.ui?.lang === 'ar')
+                    ? (submitBtn.dataset.ar || 'دخول')
+                    : (submitBtn.dataset.en || 'Sign in');
             }
         });
     }
@@ -132,7 +179,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             // Validate fields
             if (!name || !email || !password) {
-                errorEl.textContent = 'Please fill in all fields.';
+                errorEl.textContent = window.tt ? tt('Please fill in all fields.', 'املأ كل الحقول.') : 'Please fill in all fields.';
                 return;
             }
 
@@ -156,7 +203,12 @@ document.addEventListener('DOMContentLoaded', () => {
             try {
                 await DB.initPromise;
 
-                const response = await serverAuthRequest({ action: 'register', name, email, password });
+                const gradeId = document.getElementById('register-grade')?.value || '';
+                if (!gradeId) {
+                    if (errorEl) errorEl.textContent = window.ui?.lang === 'ar' ? 'اختر صفك الأول.' : 'Choose your grade first.';
+                    return;
+                }
+                const response = await serverAuthRequest({ action: 'register', name, email, password, gradeId });
 
                 if (response.ok) {
                     const user = await response.json();
@@ -192,27 +244,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
-// ── Password toggle helper ──
+// ── Password toggle helper (kept for older markup) ──
+// The button itself is built by js/ui-sync.js on every password field; this
+// just forwards to it so an old onclick still works.
 window.togglePasswordView = function (inputId, btn) {
     const input = document.getElementById(inputId);
     if (!input) return;
-    const isHidden = input.type === 'password';
-    input.type = isHidden ? 'text' : 'password';
-
-    // Update SVG icon
-    if (isHidden) {
-        // Now it is TEXT, show EYE-OFF (to hide)
-        btn.innerHTML = `
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
-                <line x1="1" y1="1" x2="23" y2="23"></line>
-            </svg>`;
-    } else {
-        // Now it is PASSWORD, show EYE (to show)
-        btn.innerHTML = `
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                <circle cx="12" cy="12" r="3"></circle>
-            </svg>`;
-    }
+    const wrap = input.closest('.pass-wrapper');
+    const button = wrap ? wrap.querySelector('.pass-toggle') : (btn || null);
+    if (button) button.click();
+    else input.type = input.type === 'password' ? 'text' : 'password';
 };

@@ -24,3 +24,7 @@ backups/
 test-results/
 playwright-report/
 playwright/.cache/
+
+# local data store (development)
+data/
+.test-data/

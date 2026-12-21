@@ -1,21 +1,27 @@
-const { mergeDatabase } = require('../lib/db-merge');
+const { mergeDatabase, mergeStudentData, publicView } = require('../lib/db-merge');
 const { loadDatabase, saveDatabase } = require('../lib/db-store');
 const { stripSensitiveFields } = require('../lib/sanitize-db');
-
-const API_SECRET = process.env.API_SECRET || 'daily-english-secure-2025-key';
+const { readSession } = require('../lib/session');
 
 function setCors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Requested-With, X-API-Token, X-Requesting-Admin');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Requested-With');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Content-Type', 'application/json');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.setHeader('Pragma', 'no-cache');
 }
 
-function isAuthorized(req) {
-  const token = req.headers['x-api-token'] || '';
-  return token === API_SECRET;
+function parseBody(req) {
+  if (req.body && typeof req.body === 'object') return req.body;
+  if (typeof req.body === 'string') {
+    try {
+      return JSON.parse(req.body);
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 async function handler(req, res) {
@@ -25,9 +31,7 @@ async function handler(req, res) {
     return res.status(200).end();
   }
 
-  if (!isAuthorized(req)) {
-    return res.status(401).json({ error: 'Unauthorized — missing or invalid API token' });
-  }
+  const session = readSession(req);
 
   if (req.method === 'GET') {
     try {
@@ -35,6 +39,8 @@ async function handler(req, res) {
       if (!data) {
         return res.status(404).json({ status: 'error', message: 'Database not found' });
       }
+      // Signed-out visitors get the public leaderboard only.
+      if (!session) return res.status(200).json(publicView(data));
       return res.status(200).json(stripSensitiveFields(data));
     } catch (err) {
       console.error('GET /api/db failed:', err);
@@ -43,25 +49,29 @@ async function handler(req, res) {
   }
 
   if (req.method === 'POST') {
-    let inputData = req.body;
-    if (!inputData || typeof inputData !== 'object') {
-      try {
-        inputData = typeof req.body === 'string' ? JSON.parse(req.body) : null;
-      } catch {
-        inputData = null;
-      }
+    if (!session) {
+      return res.status(401).json({ error: 'Sign in to save' });
     }
 
+    const inputData = parseBody(req);
     if (!inputData) {
       return res.status(400).json({ error: 'Invalid JSON payload' });
     }
 
     try {
       const currentState = (await loadDatabase()) || {};
-      const requestingAdmin = req.headers['x-requesting-admin'] || '';
-      const merged = mergeDatabase(currentState, inputData, requestingAdmin);
+      const merged =
+        session.role === 'teacher'
+          ? mergeDatabase(currentState, inputData, { role: 'teacher', uid: session.uid })
+          : mergeStudentData(currentState, inputData, { role: 'student', uid: session.uid });
+
       await saveDatabase(merged);
-      return res.status(200).json({ status: 'success', synced_at: Math.floor(Date.now() / 1000) });
+
+      return res.status(200).json({
+        status: 'success',
+        synced_at: Math.floor(Date.now() / 1000),
+        data: stripSensitiveFields(merged)
+      });
     } catch (err) {
       console.error('POST /api/db failed:', err);
       return res.status(500).json({ error: err.message || 'Could not save database' });

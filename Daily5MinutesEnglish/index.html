@@ -1,8 +1,25 @@
-<html lang="en" dir="ltr">
+<html lang="en">
 
 
 
 <head>
+    <script>
+        // Set the writing direction before first paint so an Arabic session never
+        // flashes an LTR layout, and so dir/lang are on the root element for the
+        // whole app rather than being patched in per page.
+        (function () {
+            try {
+                // Arabic before first paint: most visitors arrive from her link
+                // and read Arabic. The toggle wins once it has been used.
+                var lang = localStorage.getItem('lang') || 'ar';
+                var rtl = lang === 'ar';
+                document.documentElement.setAttribute('lang', lang);
+                document.documentElement.setAttribute('dir', rtl ? 'rtl' : 'ltr');
+                if (rtl) document.documentElement.classList.add('lang-ar');
+            } catch (e) { /* storage blocked: stay LTR */ }
+        })();
+    </script>
+
 
   <meta charset="UTF-8">
 
@@ -32,7 +49,7 @@
 
 
 
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=20261221">
 
   <script src="js/db-service.js"></script>
 
@@ -62,7 +79,7 @@
 
         <div class="d-flex align-items-center gap-2">
 
-          <button class="control-btn" id="theme-toggle" title="Toggle theme">Aa</button>
+          <button class="control-btn" id="theme-toggle" aria-label="Switch theme" title="Switch theme"></button>
 
           <button class="control-btn" id="lang-toggle">AR</button>
 
@@ -82,7 +99,7 @@
 
     <div class="container" style="position:relative; z-index:10;">
 
-      <p class="hero-eyebrow" data-en="English practice · 5 min/day" data-ar="تمرين إنجليزي · 5 دقائق يومياً">English practice · 5 min/day</p>
+      <p class="hero-eyebrow" data-en="English practice · a few minutes a day" data-ar="تمرين إنجليزي · دقايق قليلة كل يوم">English practice · a few minutes a day</p>
 
 
 
@@ -92,9 +109,9 @@
 
       <p class="hero-desc"
 
-        data-en="Grammar and vocabulary questions chosen by your teacher. Finish in about five minutes, then check where you stand on the class rankings."
+        data-en="Grammar and vocabulary questions chosen by your teacher. Finish in a few minutes, then check where you stand on the class rankings."
 
-        data-ar="أسئلة قواعد ومفردات يختارها معلمك. أنهِ الاختبار في حوالي خمس دقائق، ثم تابع ترتيبك بين زملائك.">
+        data-ar="أسئلة قواعد ومفردات يختارها معلمك. خلّصه في دقايق قليلة، وبعدها شوف ترتيبك بين زملائك.">
 
         Grammar and vocabulary questions chosen by your teacher. Finish in about five minutes, then check where you stand on the class rankings.
 
@@ -158,7 +175,7 @@
 
             <div class="feature-num">01</div>
 
-            <h3 data-en="Five minutes is enough" data-ar="خمس دقائق تكفي">Five minutes is enough</h3>
+            <h3 data-en="A few minutes is enough" data-ar="دقايق قليلة تكفي">A few minutes is enough</h3>
 
             <p class="text-muted"
 
@@ -234,7 +251,7 @@
 
       </div>
 
-      <p class="text-muted" style="font-size:0.85rem;">© 2026 Daily English</p>
+      <p class="text-muted" style="font-size:0.85rem;"><span dir="ltr">© 2026 Daily English</span></p>
 
     </div>
 

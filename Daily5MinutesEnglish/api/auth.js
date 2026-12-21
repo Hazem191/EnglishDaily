@@ -1,9 +1,10 @@
 const crypto = require('crypto');
 const { loadDatabase, saveDatabase, readSeed } = require('../lib/db-store');
+const { readSession, setSession, clearSession } = require('../lib/session');
 
 function setCors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-API-Token');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Requested-With');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Content-Type', 'application/json');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
@@ -29,6 +30,23 @@ function parseBody(req) {
   return null;
 }
 
+function findUser(data, email) {
+  const admins = data?.users?.admins || {};
+  const students = data?.users?.students || {};
+  const wanted = String(email || '').trim().toLowerCase();
+  for (const [uid, user] of Object.entries(admins)) {
+    if ((user.email || '').trim().toLowerCase() === wanted) return { uid, user, role: 'teacher' };
+  }
+  for (const [uid, user] of Object.entries(students)) {
+    if ((user.email || '').trim().toLowerCase() === wanted) return { uid, user, role: 'student' };
+  }
+  return null;
+}
+
+function publicUser(uid, user, role) {
+  return { uid, email: user.email || '', name: user.name || '', role };
+}
+
 async function handleLogin(body, res) {
   const email = (body.email || '').trim().toLowerCase();
   const password = body.password || '';
@@ -41,22 +59,22 @@ async function handleLogin(body, res) {
     return res.status(500).json({ error: 'Database unavailable' });
   }
 
-  const admins = data.users.admins || {};
-  const students = data.users.students || {};
-  const allEntries = [
-    ...Object.entries(admins).map(([uid, u]) => [uid, u, 'teacher']),
-    ...Object.entries(students).map(([uid, u]) => [uid, u, 'student'])
-  ];
-
-  const match = allEntries.find(([, u]) => (u.email || '').trim().toLowerCase() === email);
+  const match = findUser(data, email);
   if (!match) {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
 
-  const [uid, user, role] = match;
+  const { uid, user, role } = match;
+
+  // A suspended student cannot sign in at all. The teacher can resume them.
+  if (role === 'student' && user.suspended === true) {
+    return res.status(403).json({ error: 'suspended', suspended: true });
+  }
+
   let stored = user.password || '';
   const hashedInput = hashPassword(password);
 
+  // A record without a password (older broken admin creation) is repaired from the seed.
   if (!stored) {
     const seed = readSeed();
     const seedUsers = { ...(seed?.users?.admins || {}), ...(seed?.users?.students || {}) };
@@ -76,24 +94,34 @@ async function handleLogin(body, res) {
     }
   }
 
+  if (!stored) {
+    return res.status(401).json({ error: 'Invalid credentials' });
+  }
+
   const ok = isHashed(stored) ? stored === hashedInput : stored === password;
   if (!ok) {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
 
-  if (!isHashed(stored) && stored.length > 0) {
+  if (!isHashed(stored)) {
     const upgraded = JSON.parse(JSON.stringify(data));
     if (role === 'teacher') upgraded.users.admins[uid].password = hashedInput;
     else upgraded.users.students[uid].password = hashedInput;
     await saveDatabase(upgraded);
   }
 
-  return res.status(200).json({
-    uid,
-    email: user.email,
-    name: user.name || '',
-    role
-  });
+  const payload = publicUser(uid, user, role);
+  setSession(res, payload);
+  return res.status(200).json(payload);
+}
+
+/* Grades live in the data, so a registration may only name one that exists. */
+function resolveGradeId(data, wanted) {
+  const list = Array.isArray(data?.config?.grades) && data.config.grades.length
+    ? data.config.grades
+    : [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }, { id: 'p4' }, { id: 'p5' }, { id: 'p6' }, { id: 'g1' }, { id: 'g2' }, { id: 'g3' }];
+  const ids = list.map((g) => g && g.id).filter(Boolean);
+  return ids.includes(wanted) ? wanted : (ids[0] || 'g1');
 }
 
 async function handleRegister(body, res) {
@@ -105,20 +133,24 @@ async function handleRegister(body, res) {
     return res.status(400).json({ error: 'All fields required' });
   }
   if (password.length < 6) {
-    return res.status(400).json({ error: 'Password too short' });
+    return res.status(400).json({ error: 'Password must be at least 6 characters' });
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Enter a valid email address' });
   }
 
   const data = (await loadDatabase()) || { users: { admins: {}, students: {} }, questions: {}, dailyResults: {}, config: {} };
   data.users = data.users || { admins: {}, students: {} };
   data.users.students = data.users.students || {};
 
-  const allEmails = [
-    ...Object.values(data.users.admins || {}),
-    ...Object.values(data.users.students || {})
-  ].map((u) => (u.email || '').trim().toLowerCase());
-
-  if (allEmails.includes(email)) {
+  if (findUser(data, email)) {
     return res.status(409).json({ error: 'Email already registered' });
+  }
+
+  // A registration the teacher rejected cannot come back with the same email.
+  const blocked = Array.isArray(data.blockedStudentEmails) ? data.blockedStudentEmails : [];
+  if (blocked.includes(email)) {
+    return res.status(403).json({ error: 'rejected', rejected: true });
   }
 
   const uid = 'u-' + crypto.randomBytes(6).toString('hex');
@@ -129,17 +161,135 @@ async function handleRegister(body, res) {
     password: hashPassword(password),
     role: 'student',
     totalScore: 0,
-    createdAt: Date.now()
+    createdAt: Date.now(),
+    // The grade the student picked at registration. She can move them later.
+    gradeId: resolveGradeId(data, body.gradeId),
+    // New accounts wait for the teacher. She approves or rejects them.
+    status: 'pending'
   };
 
   await saveDatabase(data);
 
-  return res.status(201).json({
-    uid,
-    email,
+  const payload = { uid, email, name, role: 'student', gradeId: data.users.students[uid].gradeId };
+  setSession(res, payload);
+  return res.status(201).json(payload);
+}
+
+async function handleChangePassword(body, req, res) {
+  const session = readSession(req);
+  if (!session || !session.uid) {
+    return res.status(401).json({ error: 'Sign in first' });
+  }
+
+  const current = String(body.currentPassword || '');
+  const next = String(body.newPassword || '');
+  const confirm = body.confirmPassword === undefined ? next : String(body.confirmPassword || '');
+
+  if (!current || !next) return res.status(400).json({ error: 'Fill in every field' });
+  if (next.length < 8) return res.status(400).json({ error: 'New password must be at least 8 characters' });
+  if (next !== confirm) return res.status(400).json({ error: 'The two new passwords do not match' });
+  if (next === current) return res.status(400).json({ error: 'Choose a password different from the current one' });
+
+  const data = await loadDatabase();
+  if (!data) return res.status(500).json({ error: 'Database unavailable' });
+  const bucket = session.role === 'teacher' ? data?.users?.admins : data?.users?.students;
+  const user = bucket?.[session.uid];
+  if (!user) return res.status(404).json({ error: 'Account not found' });
+
+  const stored = String(user.password || '');
+  const ok = isHashed(stored) ? stored === hashPassword(current) : stored === current;
+  if (!ok) return res.status(401).json({ error: 'Current password is wrong' });
+
+  user.password = hashPassword(next);
+  user.passwordUpdatedAt = Date.now();
+  await saveDatabase(data);
+  return res.status(200).json({ ok: true });
+}
+
+async function handleCreateStudent(body, req, res) {
+  const session = readSession(req);
+  if (!session || session.role !== 'teacher') {
+    return res.status(403).json({ error: 'Only a signed-in teacher can add a student' });
+  }
+
+  const name = (body.name || '').trim();
+  const email = (body.email || '').trim().toLowerCase();
+  const password = body.password || '';
+
+  if (!name || !email || !password) return res.status(400).json({ error: 'All fields required' });
+  if (password.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address' });
+
+  const data = await loadDatabase();
+  if (!data) return res.status(500).json({ error: 'Database unavailable' });
+  data.users = data.users || { admins: {}, students: {} };
+  data.users.students = data.users.students || {};
+
+  if (findUser(data, email)) return res.status(409).json({ error: 'Email already registered' });
+
+  const uid = 'u-' + crypto.randomBytes(6).toString('hex');
+  data.users.students[uid] = {
+    id: uid,
     name,
-    role: 'student'
-  });
+    email,
+    password: hashPassword(password),
+    role: 'student',
+    totalScore: 0,
+    createdAt: Date.now(),
+    status: 'active',
+    gradeId: resolveGradeId(data, body.gradeId),
+    addedByTeacher: true
+  };
+  await saveDatabase(data);
+  return res.status(201).json({ uid, email, name, role: 'student', status: 'active', gradeId: data.users.students[uid].gradeId });
+}
+
+async function handleCreateTeacher(body, req, res) {
+  const session = readSession(req);
+  if (!session || session.role !== 'teacher') {
+    return res.status(403).json({ error: 'Only a signed-in teacher can add a teacher' });
+  }
+
+  const name = (body.name || '').trim();
+  const email = (body.email || '').trim().toLowerCase();
+  const password = body.password || '';
+
+  if (!name || !email || !password) return res.status(400).json({ error: 'All fields required' });
+  if (password.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address' });
+
+  const data = await loadDatabase();
+  if (!data) return res.status(500).json({ error: 'Database unavailable' });
+  data.users = data.users || { admins: {}, students: {} };
+  data.users.admins = data.users.admins || {};
+
+  if (findUser(data, email)) return res.status(409).json({ error: 'Email already registered' });
+
+  const uid = 'admin-' + crypto.randomBytes(5).toString('hex');
+  data.users.admins[uid] = {
+    id: uid,
+    name,
+    email,
+    password: hashPassword(password),
+    role: 'teacher',
+    createdAt: Date.now()
+  };
+  await saveDatabase(data);
+  return res.status(201).json({ uid, email, name, role: 'teacher' });
+}
+
+async function handleSession(req, res) {
+  const session = readSession(req);
+  if (!session) return res.status(200).json({ user: null });
+
+  const data = await loadDatabase();
+  const bucket = session.role === 'teacher' ? data?.users?.admins : data?.users?.students;
+  const user = bucket?.[session.uid];
+  if (!user) {
+    clearSession(res);
+    return res.status(200).json({ user: null });
+  }
+  return res.status(200).json({ user: publicUser(session.uid, user, session.role) });
 }
 
 async function handler(req, res) {
@@ -158,11 +308,26 @@ async function handler(req, res) {
     return res.status(400).json({ error: 'Missing action' });
   }
 
-  // Login/register are public — credentials are verified server-side.
   try {
-    if (body.action === 'login') return await handleLogin(body, res);
-    if (body.action === 'register') return await handleRegister(body, res);
-    return res.status(400).json({ error: 'Unknown action' });
+    switch (body.action) {
+      case 'login':
+        return await handleLogin(body, res);
+      case 'register':
+        return await handleRegister(body, res);
+      case 'logout':
+        clearSession(res);
+        return res.status(200).json({ ok: true });
+      case 'session':
+        return await handleSession(req, res);
+      case 'create-teacher':
+        return await handleCreateTeacher(body, req, res);
+      case 'create-student':
+        return await handleCreateStudent(body, req, res);
+      case 'change-password':
+        return await handleChangePassword(body, req, res);
+      default:
+        return res.status(400).json({ error: 'Unknown action' });
+    }
   } catch (err) {
     console.error('auth error:', err);
     return res.status(500).json({ error: err.message || 'Authentication failed' });

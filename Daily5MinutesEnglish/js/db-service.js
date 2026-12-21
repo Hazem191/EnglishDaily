@@ -8,9 +8,8 @@
    ======================================== */
 
 const DB_KEY = 'daily_english_db';
-const DB_VERSION = '13';  // sync fix: profile data without passwords
+const DB_VERSION = '14';  // session-cookie auth + server-authoritative saves
 const DB_VER_KEY = 'daily_english_db_version';
-const API_SECRET = 'daily-english-secure-2025-key'; // ← Must match api.php
 const API_TIMEOUT_MS = 25000;
 const API_RETRIES = 3;
 
@@ -50,7 +49,7 @@ async function getApiUrl() {
             const timer = setTimeout(() => controller.abort(), 8000);
             const response = await fetch(url, {
                 method: 'GET',
-                headers: { 'X-API-Token': API_SECRET },
+                credentials: 'same-origin',
                 cache: 'no-store',
                 signal: controller.signal
             });
@@ -110,28 +109,35 @@ function isHashed(str) {
     return typeof str === 'string' && str.length === 64 && /^[0-9a-f]+$/i.test(str);
 }
 
-/* ── Default / Seed Data ── */
+/* ── Empty local shape ──
+ * Deliberately empty: this used to hold five "sample" questions and a second
+ * admin account, which every browser merged into the shared database and then
+ * saved back to the server. Defaults must never invent content. */
 const defaultData = {
-    users: {
-        admins: {
-            "admin-main": {
-                id: "admin-main", name: "Admin",
-                email: "REDACTED",
-                password: "",   // set in db.json; auto-hashed at init via _upgradePlaintextPasswords
-                role: "teacher"
-            }
-        },
-        students: {}
-    },
-    questions: {
-        "sample-1": { questionText: "Choose the correct verb: They ____ to school every day.", type: "grammar", options: ["go", "goes", "going", "gone"], correctAnswer: "go", createdAt: Date.now() },
-        "sample-2": { questionText: "What is the synonym of 'Happy'?", type: "vocabulary", options: ["Sad", "Glad", "Angry", "Bored"], correctAnswer: "Glad", createdAt: Date.now() },
-        "sample-3": { questionText: "I have been living here ___ five years.", type: "grammar", options: ["since", "for", "at", "during"], correctAnswer: "for", createdAt: Date.now() },
-        "sample-4": { questionText: "Reorder: [is / She / beautiful]", type: "sentence-ordering", options: ["She is beautiful", "Beautiful is she", "Is she beautiful", "She beautiful is"], correctAnswer: "She is beautiful", createdAt: Date.now() },
-        "sample-5": { questionText: "Which sentence is correct?", type: "error-correction", options: ["She don't like it", "She doesn't like it", "She not like it", "She no like it"], correctAnswer: "She doesn't like it", createdAt: Date.now() }
-    },
+    users: { admins: {}, students: {} },
+    questions: {},
     dailyResults: {},
-    config: { quizSize: 5, currentExamDate: null, currentExamQuestions: [] }
+    config: {
+        quizSize: 5,
+        currentExamDate: null,
+        currentExamQuestions: [],
+        examSeed: null,
+        // Grades are a school's own thing, so the list lives in the data and she
+        // can rename, add or remove entries from her settings tab.
+        grades: [
+            { id: 'p1', nameEn: 'First primary', nameAr: 'أولى ابتدائي' },
+            { id: 'p2', nameEn: 'Second primary', nameAr: 'تانية ابتدائي' },
+            { id: 'p3', nameEn: 'Third primary', nameAr: 'تالتة ابتدائي' },
+            { id: 'p4', nameEn: 'Fourth primary', nameAr: 'رابعة ابتدائي' },
+            { id: 'p5', nameEn: 'Fifth primary', nameAr: 'خامسة ابتدائي' },
+            { id: 'p6', nameEn: 'Sixth primary', nameAr: 'سادسة ابتدائي' },
+            { id: 'g1', nameEn: 'First prep', nameAr: 'أولى إعدادي' },
+            { id: 'g2', nameEn: 'Second prep', nameAr: 'تانية إعدادي' },
+            { id: 'g3', nameEn: 'Third prep', nameAr: 'تالتة إعدادي' }
+        ],
+        // One published exam per grade: { g1: { date, questionIds, durationMinutes } }
+        exams: {}
+    }
 };
 
 /* ── High-level DB Controller ── */
@@ -158,7 +164,7 @@ const DB = {
             try {
                 const apiUrl = await getApiUrl();
                 const response = await fetchWithRetry(apiUrl, {
-                    headers: { 'X-API-Token': API_SECRET }
+                    credentials: 'same-origin'
                 });
                 if (response.ok) {
                     const text = await response.text();
@@ -195,6 +201,7 @@ const DB = {
             } else {
                 finalData = JSON.parse(JSON.stringify(defaultData));
             }
+            this.lastRemoteWasPublic = Boolean(remoteData?.publicView);
 
             if (!remoteData && this.lastSyncError === 'HTTP 404') {
                 try {
@@ -255,7 +262,7 @@ const DB = {
         try {
             const apiUrl = await getApiUrl();
             const response = await fetchWithRetry(apiUrl, {
-                headers: { 'X-API-Token': API_SECRET }
+                credentials: 'same-origin'
             });
             if (!response.ok) {
                 this.serverReachable = false;
@@ -283,20 +290,12 @@ const DB = {
     async syncWithServer(data) {
         try {
             const apiUrl = await getApiUrl();
-            const headers = {
-                'Content-Type': 'application/json',
-                'X-API-Token': API_SECRET
-            };
-            try {
-                const loggedUser = JSON.parse(safeStorageGet('logged_user') || 'null');
-                if (loggedUser?.uid && data?.users?.admins?.[loggedUser.uid]) {
-                    headers['X-Requesting-Admin'] = loggedUser.uid;
-                }
-            } catch (_) { /* ignore */ }
+            const headers = { 'Content-Type': 'application/json' };
 
             const response = await fetchWithRetry(apiUrl, {
                 method: 'POST',
                 headers,
+                credentials: 'same-origin',
                 body: JSON.stringify(_prepareSyncPayload(data))
             });
 
@@ -305,6 +304,18 @@ const DB = {
                 this.lastSyncError = `HTTP ${response.status}`;
                 return false;
             }
+
+            // The server is authoritative: it applies its own merge rules
+            // (role gates, first-submit-wins, recomputed totals) and returns
+            // the saved state. Adopt it so the page shows what was really stored.
+            try {
+                const body = await response.json();
+                if (body?.data && typeof body.data === 'object') {
+                    const merged = _applyRemoteData(body.data, null);
+                    safeStorageSet(DB_KEY, JSON.stringify(merged));
+                    this.notify();
+                }
+            } catch (_) { /* non-JSON response: keep local copy */ }
 
             this.serverReachable = true;
             this.lastSyncError = null;
@@ -338,7 +349,7 @@ const DB = {
             try {
                 const apiUrl = await getApiUrl();
                 const response = await fetchWithRetry(apiUrl, {
-                    headers: { 'X-API-Token': API_SECRET }
+                    credentials: 'same-origin'
                 }, 1);
                 if (!response.ok) return;
                 const remoteData = JSON.parse(await response.text());
@@ -451,19 +462,25 @@ function _applyRemoteData(remoteData, localData = null) {
     return finalData;
 }
 
-function _deepMergeDefaults(target, defaults) {
+/* Merge only the top-level shape. Nested maps (questions, users, results) are
+ * owned by the server; filling them from local defaults is what created phantom
+ * questions and a phantom admin account in the shared database. */
+function _fillMissingTopLevel(target, defaults) {
     const result = { ...target };
     for (const key of Object.keys(defaults)) {
-        if (!(key in result)) {
-            result[key] = defaults[key];
-        } else if (
-            typeof defaults[key] === 'object' && defaults[key] !== null &&
-            !Array.isArray(defaults[key]) &&
-            typeof result[key] === 'object' && result[key] !== null &&
-            !Array.isArray(result[key])
-        ) {
-            result[key] = _deepMergeDefaults(result[key], defaults[key]);
+        if (!(key in result) || result[key] === null || result[key] === undefined) {
+            result[key] = JSON.parse(JSON.stringify(defaults[key]));
         }
+    }
+    return result;
+}
+
+function _deepMergeDefaults(target, defaults) {
+    const result = _fillMissingTopLevel(target, defaults);
+    // Only the config object is filled key-by-key (quizSize and friends have
+    // safe defaults). Users, questions and results are never invented here.
+    if (result.config && typeof result.config === 'object') {
+        result.config = { ...defaults.config, ...result.config };
     }
     return result;
 }
@@ -612,7 +629,15 @@ const MockAuth = {
     },
 
     onAuthStateChanged(callback) {
-        setTimeout(() => callback(readLoggedUser()), 50);
+        const local = readLoggedUser();
+        if (local) {
+            setTimeout(() => callback(local), 0);
+            return;
+        }
+        // No cached user: ask the server whether the session cookie is still valid.
+        fetchSession()
+            .then((user) => callback(user))
+            .catch(() => callback(null));
     },
 
     async signInWithEmailAndPassword(email, password) {
@@ -640,6 +665,10 @@ const MockAuth = {
 
             if (response.status === 401) {
                 throw { code: 'auth/wrong-password', message: 'Incorrect email or password.' };
+            }
+
+            if (response.status === 403 && errBody.suspended) {
+                throw { code: 'auth/suspended', message: 'Your account is suspended.' };
             }
 
             throw {
@@ -725,6 +754,14 @@ const MockAuth = {
     async signOut() {
         this.currentUser = null;
         safeStorageRemove('logged_user');
+        try {
+            await fetch('/api/auth', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({ action: 'logout' })
+            });
+        } catch (_) { /* offline: local sign-out still applies */ }
         window.location.href = 'login.html';
     },
 
@@ -756,7 +793,121 @@ window.serverAuthRequest = (body) => fetchWithRetry('/api/auth', {
     body: JSON.stringify(body)
 });
 
-window.getTodayString = () => new Date().toISOString().split('T')[0];
+/* Localised number + unit. Arabic puts the number first and the unit after it;
+ * a bare "4 pts" inside an RTL line renders as "pts 4", so the unit has to be
+ * translated, not just mirrored. */
+/* Question type labels, shared by the student quiz badge and the teacher's
+ * question bank / exam picker. */
+const TYPE_LABELS = {
+    en: {
+        'vocabulary': 'Vocabulary',
+        'grammar': 'Grammar',
+        'sentence-ordering': 'Sentence order',
+        'multiple-choice': 'Multiple choice',
+        'error-correction': 'Error correction'
+    },
+    ar: {
+        'vocabulary': 'مفردات',
+        'grammar': 'قواعد',
+        'sentence-ordering': 'ترتيب الجملة',
+        'multiple-choice': 'اختيار من متعدد',
+        'error-correction': 'تصحيح الخطأ'
+    }
+};
+
+window.typeLabel = (type) => {
+    const lang = window.currentLang() === 'ar' ? 'ar' : 'en';
+    return TYPE_LABELS[lang][type] || type;
+};
+
+window.currentLang = () => (window.ui?.lang || safeStorageGet('lang') || 'en');
+window.fmtPoints = (n) => (currentLang() === 'ar' ? `${Number(n) || 0} نقاط` : `${Number(n) || 0} pts`);
+window.fmtCount = (n, en, ar) => (currentLang() === 'ar' ? `${n} ${ar}` : `${n} ${en}`);
+
+/* Local calendar day (not UTC): the quiz day must roll over at local midnight,
+ * otherwise a student working after midnight is locked out until 02:00/03:00. */
+window.getTodayString = (date = new Date()) => {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+};
+
+
+/* ── Grades ──
+ * A grade is a real object in the data, not a hard-coded pair of names: the
+ * teacher edits the list from her settings tab. Every exam, student and result
+ * carries a gradeId, so a first-prep student is never ranked against a third. */
+const DEFAULT_GRADES = [
+    { id: 'p1', nameEn: 'First primary', nameAr: 'أولى ابتدائي' },
+    { id: 'p2', nameEn: 'Second primary', nameAr: 'تانية ابتدائي' },
+    { id: 'p3', nameEn: 'Third primary', nameAr: 'تالتة ابتدائي' },
+    { id: 'p4', nameEn: 'Fourth primary', nameAr: 'رابعة ابتدائي' },
+    { id: 'p5', nameEn: 'Fifth primary', nameAr: 'خامسة ابتدائي' },
+    { id: 'p6', nameEn: 'Sixth primary', nameAr: 'سادسة ابتدائي' },
+    { id: 'g1', nameEn: 'First prep', nameAr: 'أولى إعدادي' },
+    { id: 'g2', nameEn: 'Second prep', nameAr: 'تانية إعدادي' },
+    { id: 'g3', nameEn: 'Third prep', nameAr: 'تالتة إعدادي' }
+];
+
+window.defaultGrades = () => DEFAULT_GRADES.map((g) => ({ ...g }));
+
+window.getGrades = () => {
+    let cfg = {};
+    try { cfg = DB.get()?.config || {}; } catch (e) { cfg = {}; }
+    const list = Array.isArray(cfg.grades) ? cfg.grades.filter((g) => g && typeof g.id === 'string' && g.id) : [];
+    return list.length ? list : DEFAULT_GRADES.map((g) => ({ ...g }));
+};
+
+window.gradeLabel = (id) => {
+    if (!id) return '';
+    const g = window.getGrades().find((x) => x.id === id);
+    if (!g) return '';
+    const isAr = (window.currentLang ? window.currentLang() : window.ui?.lang) === 'ar';
+    return isAr ? (g.nameAr || g.nameEn || '') : (g.nameEn || g.nameAr || '');
+};
+
+window.gradeOptions = (selectedId, { allLabel } = {}) => {
+    const list = window.getGrades();
+    const opts = list.map((g) => {
+        const label = window.gradeLabel(g.id);
+        return `<option value="${g.id}" ${g.id === selectedId ? 'selected' : ''}>${label}</option>`;
+    }).join('');
+    if (allLabel) {
+        return `<option value="all" ${!selectedId || selectedId === 'all' ? 'selected' : ''}>${allLabel}</option>` + opts;
+    }
+    return opts;
+};
+
+/* The exam published for a grade today, or null. */
+window.examForGrade = (gradeId) => {
+    if (!gradeId) return null;
+    let cfg = {};
+    try { cfg = DB.get()?.config || {}; } catch (e) { return null; }
+    const exam = cfg.exams?.[gradeId];
+    if (!exam || exam.date !== window.getTodayString()) return null;
+    return Array.isArray(exam.questionIds) && exam.questionIds.length ? exam : null;
+};
+
+/* Ask the server who is signed in (the session cookie is the source of truth).
+ * Keeps a login alive after localStorage is cleared and across browsers. */
+window.fetchSession = async () => {
+    try {
+        const response = await fetchWithRetry('/api/auth', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ action: 'session' })
+        }, 1);
+        if (!response.ok) return null;
+        const body = await response.json();
+        const user = body?.user || null;
+        if (user) safeStorageSet('logged_user', JSON.stringify(user));
+        return user;
+    } catch (_) {
+        return null;
+    }
+};
 
 window.showToast = (message, type = 'info') => {
     let c = document.getElementById('toast-container');
@@ -767,11 +918,20 @@ window.showToast = (message, type = 'info') => {
         document.body.appendChild(c);
     }
     const t = document.createElement('div');
-    t.className = `toast ${type}`;
+    // Bootstrap ships `.toast:not(.show){display:none}`, which silently hid
+    // every toast. The `show` class and the CSS override in style.css keep ours visible.
+    t.className = `toast show ${type}`;
     const icons = { success: '✓', error: '✕', info: 'ℹ' };
     t.innerHTML = `<span>${icons[type] || 'ℹ'}</span><span>${message}</span>`;
     c.appendChild(t);
     setTimeout(() => { t.classList.add('exit'); setTimeout(() => t.remove(), 300); }, 3500);
+};
+
+// Bilingual toast text: every user-facing toast names the action in the
+// language the page is in.
+window.tt = (en, ar) => {
+    const lang = (document.documentElement.getAttribute('lang') || 'en').toLowerCase();
+    return lang.startsWith('ar') ? ar : en;
 };
 
 window.showConfirmDialog = ({
@@ -812,10 +972,13 @@ window.showConfirmDialog = ({
 });
 
 function escapeHTML(str) {
-    if (!str) return '';
-    const p = document.createElement('p');
-    p.textContent = str;
-    return p.innerHTML;
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 window.showLoading = () => {
@@ -836,6 +999,83 @@ window.hideLoading = () => {
 };
 
 window.getInitials = (n) => !n ? '?' : n.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2);
+
+// ── Names and avatars ────────────────────────────────────────────────────
+// Every account can carry an Arabic name, an English name and a photo. The
+// UI always shows the name that matches the page language.
+window.displayName = (user, lang) => {
+    const u = user || {};
+    const ar = String(u.nameAr || '').trim();
+    const en = String(u.nameEn || u.name || '').trim();
+    const code = String(lang || document.documentElement.getAttribute('lang') || 'en').toLowerCase();
+    return code.startsWith('ar') ? (ar || en) : (en || ar);
+};
+
+window.avatarHTML = (user, size) => {
+    const u = user || {};
+    const px = Number(size) || 36;
+    const name = window.displayName(u);
+    if (typeof u.photo === 'string' && u.photo.startsWith('data:image/')) {
+        return `<img class="avatar-circle avatar-photo" src="${u.photo}" alt="" width="${px}" height="${px}"
+            style="width:${px}px;height:${px};object-fit:cover;">`;
+    }
+    return `<div class="avatar-circle" style="width:${px}px;height:${px};font-size:${Math.round(px * 0.36)}px;">${escapeHTML(window.getInitials(name))}</div>`;
+};
+
+// Square crop, 256x256, JPEG. Anything still over 100 KB after compression is
+// refused instead of being pushed into the KV store.
+window.PHOTO_MAX_BYTES = 220 * 1024;
+// Turns an image File into the 256x256 JPEG the store accepts (or null).
+window.downscaleImageFile = (file) => new Promise((resolve) => {
+    if (!file || !/^image\//.test(file.type || '')) {
+        showToast(tt('That file is not an image.', 'الملف ده مش صورة.'), 'error');
+        return resolve(null);
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+            // Big enough to stay sharp in the largest place a photo is shown
+            // (the profile card), on a retina screen, without turning into mush.
+            const S = 512;
+            const canvas = document.createElement('canvas');
+            canvas.width = S; canvas.height = S;
+            const g = canvas.getContext('2d');
+            const side = Math.min(img.width, img.height) || S;
+            g.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, S, S);
+            let quality = 0.92;
+            let url = canvas.toDataURL('image/jpeg', quality);
+            while (url.length > window.PHOTO_MAX_BYTES && quality > 0.6) {
+                quality -= 0.06;
+                url = canvas.toDataURL('image/jpeg', quality);
+            }
+            if (url.length > window.PHOTO_MAX_BYTES) {
+                showToast(tt('That photo is still too large after resizing. Pick another one.',
+                    'الصورة لسه كبيرة بعد التصغير. اختار صورة تانية.'), 'error');
+                return resolve(null);
+            }
+            resolve(url);
+        };
+        img.onerror = () => {
+            showToast(tt('That image could not be read.', 'تعذّر قراءة الصورة.'), 'error');
+            resolve(null);
+        };
+        img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+});
+
+window.pickProfilePhoto = () => new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.onchange = async () => {
+        const file = input.files && input.files[0];
+        if (!file) return resolve(null);
+        resolve(await window.downscaleImageFile(file));
+    };
+    input.click();
+});
 
 /** Merge session login data with stored DB profile (server may only have scores). */
 window.mergeUserProfile = function mergeUserProfile(session, stored) {
@@ -896,6 +1136,12 @@ window.requireAuth = (role, cb) => {
         const sessionRole =
             u.role === 'teacher' ? 'teacher' :
             u.role === 'student' ? 'student' : null;
+        if (isStudent && d.users.students[u.uid]?.suspended === true) {
+            await auth.signOut();
+            window.location.href = 'login.html';
+            return;
+        }
+
         const actualRole = isAdmin ? 'teacher' : (isStudent ? 'student' : sessionRole);
 
         if (!actualRole) {
@@ -929,15 +1175,18 @@ window.exportDB = () => {
     URL.revokeObjectURL(url);
 };
 
-window.getOrGenerateDailyExam = async () => {
+window.getOrGenerateDailyExam = async (gradeId) => {
     await DB.initPromise;
     const d = DB.get();
     const today = getTodayString();
     const cfg = d.config || {};
     const allQsMap = d.questions || {};
+    const grade = gradeId || null;
 
-    if (cfg.currentExamDate === today && cfg.currentExamQuestions?.length > 0) {
-        const valid = cfg.currentExamQuestions
+    // The exam the teacher published for this grade today wins.
+    const published = grade ? cfg.exams?.[grade] : null;
+    if (published && published.date === today && Array.isArray(published.questionIds) && published.questionIds.length) {
+        const valid = published.questionIds
             .map(id => allQsMap[id] ? { id, ...allQsMap[id] } : null)
             .filter(q => q);
         if (valid.length > 0) return valid;
@@ -946,13 +1195,13 @@ window.getOrGenerateDailyExam = async () => {
     const allIds = Object.keys(allQsMap);
     if (allIds.length === 0) return [];
     const size = cfg.quizSize || 5;
-    const shuffled = _seededShuffle(allIds, today);
-    const selected = shuffled.slice(0, Math.min(size, allIds.length));
 
-    cfg.currentExamDate = today;
-    cfg.currentExamQuestions = selected;
-    d.config = cfg;
-    await DB.save(d, { silent: true });
+    // Students never write the shared exam config: they derive the same set
+    // deterministically. The grade is part of the seed, so each grade gets its
+    // own exam from the same bank and nobody sits another grade's paper.
+    const seed = `${today}|${cfg.examSeed || ''}|${grade || ''}`;
+    const shuffled = _seededShuffle(allIds, seed);
+    const selected = shuffled.slice(0, Math.min(size, allIds.length));
     return selected.map(id => ({ id, ...allQsMap[id] }));
 };
 
@@ -968,13 +1217,26 @@ function _seededShuffle(array, seed) {
     return copy;
 }
 
-window.setDailyExam = async (ids) => {
+window.setDailyExam = async (ids, gradeId, durationMinutes) => {
     const d = DB.get();
     d.config = d.config || {};
+    const gid = gradeId || (window.getGrades()[0] || {}).id || 'g1';
+    const mins = Number(durationMinutes) || window.examDurationMinutes(gid) || 5;
+    d.config.exams = d.config.exams || {};
+    // Each grade keeps its own paper for the day; publishing one grade's exam
+    // never touches another grade's.
+    d.config.exams[gid] = { date: getTodayString(), questionIds: [...ids], durationMinutes: mins };
+    // Kept in step for older readers of the single-exam fields.
     d.config.currentExamDate = getTodayString();
-    d.config.currentExamQuestions = ids;
+    d.config.currentExamQuestions = [...ids];
+    d.config.currentExamDurationMinutes = mins;
+    d.config.currentExamGrade = gid;
     await DB.save(d);
-    showToast('Exam published.', 'success');
+    const label = window.gradeLabel(gid);
+    showToast(window.tt(
+        label ? `Exam published for ${label}.` : 'Exam published.',
+        label ? `تم نشر امتحان ${label}.` : 'تم نشر الامتحان.'
+    ), 'success');
 };
 
 window.setQuizSize = async (n) => {
@@ -982,6 +1244,106 @@ window.setQuizSize = async (n) => {
     d.config = d.config || {};
     d.config.quizSize = parseInt(n) || 5;
     await DB.save(d);
+};
+
+// Exam duration in minutes. It sticks with the exam that is set today, so the
+// student countdown uses the teacher's number, not a fixed five minutes.
+window.setExamDuration = async (minutes, gradeId) => {
+    const d = DB.get();
+    d.config = d.config || {};
+    const m = Math.min(180, Math.max(1, parseInt(minutes) || 5));
+    d.config.examDurationMinutes = m;
+    const today = window.getTodayString();
+    if (gradeId && d.config.exams?.[gradeId]?.date === today) {
+        d.config.exams[gradeId].durationMinutes = m;
+    }
+    if (d.config.currentExamDate === today) {
+        d.config.currentExamDurationMinutes = m;
+    }
+    await DB.save(d);
+};
+
+window.examDurationMinutes = (gradeId) => {
+    let cfg = {};
+    try { cfg = DB.get()?.config || {}; } catch (e) { cfg = {}; }
+    const today = window.getTodayString();
+    const exam = gradeId ? cfg.exams?.[gradeId] : null;
+    const forGrade = exam && exam.date === today ? Number(exam.durationMinutes) : NaN;
+    const legacyGrade = cfg.currentExamGrade || null;
+    const legacyApplies = !gradeId || !legacyGrade || legacyGrade === gradeId;
+    const forToday = cfg.currentExamDate === today && legacyApplies ? Number(cfg.currentExamDurationMinutes) : NaN;
+    const base = Number.isFinite(forGrade) && forGrade > 0 ? forGrade
+        : (Number.isFinite(forToday) && forToday > 0 ? forToday : Number(cfg.examDurationMinutes));
+    const mins = Number.isFinite(base) && base > 0 ? base : 5;
+    return Math.min(180, Math.max(1, Math.round(mins)));
+};
+
+/* Grade on a saved result: the exam it was sat under. Moving a student up a
+ * year later never rewrites which grade their old results belong to. */
+window.resultGrade = (uid, result) => {
+    if (result && typeof result.gradeId === 'string' && result.gradeId) return result.gradeId;
+    let students = {};
+    try { students = DB.get()?.users?.students || {}; } catch (e) { students = {}; }
+    return students[uid]?.gradeId || '';
+};
+
+/* One-time move to grades: every student, the exam already published and every
+ * saved result get a grade, so nothing is left ungraded. Idempotent. */
+window.migrateGrades = async (defaultGradeId = 'g1') => {
+    const d = DB.get();
+    d.config = d.config || {};
+    let changed = false;
+
+    if (!Array.isArray(d.config.grades) || d.config.grades.length === 0) {
+        d.config.grades = window.defaultGrades();
+        changed = true;
+    } else if (!d.config.grades.some((g) => /^p[1-6]$/.test(g.id))) {
+        // The first list only had the three prep years. Widen it to the full
+        // range in order, keeping the prep ids so nobody's grade moves.
+        const seeded = window.defaultGrades();
+        const isUntouchedDefault = d.config.grades.length === 3
+            && d.config.grades.every((g, i) => g.id === seeded[i + 6].id);
+        if (isUntouchedDefault) {
+            d.config.grades = seeded;
+            changed = true;
+        }
+    }
+    const ids = new Set(d.config.grades.map((g) => g.id));
+    const fallback = ids.has(defaultGradeId) ? defaultGradeId : [...ids][0];
+
+    for (const student of Object.values(d.users?.students || {})) {
+        if (!student.gradeId || !ids.has(student.gradeId)) {
+            student.gradeId = fallback;
+            changed = true;
+        }
+    }
+
+    d.config.exams = d.config.exams && typeof d.config.exams === 'object' ? d.config.exams : {};
+    if (Object.keys(d.config.exams).length === 0
+        && d.config.currentExamDate
+        && Array.isArray(d.config.currentExamQuestions)
+        && d.config.currentExamQuestions.length) {
+        d.config.exams[fallback] = {
+            date: d.config.currentExamDate,
+            questionIds: [...d.config.currentExamQuestions],
+            durationMinutes: Number(d.config.currentExamDurationMinutes) || Number(d.config.examDurationMinutes) || 5
+        };
+        d.config.currentExamGrade = fallback;
+        changed = true;
+    }
+
+    for (const [uid, byDate] of Object.entries(d.dailyResults || {})) {
+        const gid = d.users?.students?.[uid]?.gradeId || fallback;
+        for (const result of Object.values(byDate || {})) {
+            if (result && typeof result === 'object' && !result.gradeId) {
+                result.gradeId = gid;
+                changed = true;
+            }
+        }
+    }
+
+    if (changed) await DB.save(d, { silent: true });
+    return changed;
 };
 
 console.log('🚀 DB Service v13 — Cross-device sync | Server polling 8s');
