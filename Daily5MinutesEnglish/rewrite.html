@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <script>
+        // Arabic before first paint, same as every other page.
+        (function () {
+            try {
+                var lang = localStorage.getItem('lang') || 'ar';
+                var rtl = lang === 'ar';
+                document.documentElement.setAttribute('lang', lang);
+                document.documentElement.setAttribute('dir', rtl ? 'rtl' : 'ltr');
+                if (rtl) document.documentElement.classList.add('lang-ar');
+            } catch (e) { /* storage blocked: stay LTR */ }
+        })();
+    </script>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rewrite questions - Daily English</title>
+    <link rel="icon" href="img/favicon-32.png" sizes="32x32" type="image/png">
+    <link rel="icon" href="img/favicon-16.png" sizes="16x16" type="image/png">
+    <link rel="icon" href="img/logo.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+    <meta name="theme-color" content="#141816">
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css?v=20261221">
+    <script src="js/db-service.js"></script>
+    <script src="js/ui-sync.js" defer></script>
+
+    <style>
+        /* ---- Rewrite sheet ---- */
+        .sheet {
+            max-width: 860px;
+            margin: 0 auto;
+        }
+
+        .sheet-head {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .sheet-head h1 {
+            font-size: 1.9rem;
+            margin-bottom: 6px;
+        }
+
+        .sheet-head p {
+            color: var(--text-dim);
+            margin: 0;
+        }
+
+        .how-to {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md, 14px);
+            padding: 16px 18px;
+            margin-bottom: 8px;
+            font-size: 0.94rem;
+            line-height: 1.8;
+        }
+
+        .how-to ol {
+            margin: 6px 0 0;
+            padding-inline-start: 20px;
+        }
+
+        .how-to li {
+            margin-bottom: 4px;
+        }
+
+        .sheet-part {
+            margin-top: 42px;
+        }
+
+        .sheet-part > h2 {
+            font-size: 1.2rem;
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 6px;
+        }
+
+        .level-badge {
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: var(--primary);
+            background: rgba(var(--primary-rgb), 0.14);
+            border-radius: 999px;
+            padding: 3px 12px;
+        }
+
+        .sheet-part > .part-note {
+            color: var(--text-dim);
+            font-size: 0.9rem;
+            margin-bottom: 18px;
+            line-height: 1.7;
+        }
+
+        .q-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md, 14px);
+            padding: 18px 20px;
+            margin-bottom: 14px;
+        }
+
+        .q-stem {
+            display: flex;
+            gap: 12px;
+            align-items: flex-start;
+        }
+
+        .q-num {
+            flex: 0 0 auto;
+            min-width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            background: rgba(var(--primary-rgb), 0.14);
+            color: var(--primary);
+            font-weight: 700;
+            font-size: 0.9rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .rw-body {
+            flex: 1 1 auto;
+            min-width: 0;
+        }
+
+        /* One line per question, exactly like the paper sheet: the sentence on
+           the left, the required word in brackets at the end of that same line,
+           and a dotted line underneath for the student's full sentence. */
+        .rw-line {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 14px;
+            direction: ltr;
+            text-align: left;
+            margin: 0;
+        }
+
+        .rw-original {
+            flex: 1 1 auto;
+            min-width: 0;
+            font-size: 1.03rem;
+            line-height: 1.65;
+            color: var(--text-main);
+        }
+
+        .rw-word {
+            flex: 0 0 auto;
+            white-space: nowrap;
+            color: var(--primary);
+            font-weight: 700;
+            font-size: 0.98rem;
+        }
+
+        .rw-answer {
+            height: 30px;
+            margin: 2px 0 0;
+            border-bottom: 2px dotted var(--border);
+        }
+
+        .answers {
+            margin-top: 18px;
+            background: rgba(var(--primary-rgb), 0.06);
+            border: 1px solid rgba(var(--primary-rgb), 0.25);
+            border-radius: 12px;
+            padding: 6px 16px;
+        }
+
+        .answers summary {
+            cursor: pointer;
+            padding: 10px 0;
+            font-weight: 700;
+            color: var(--primary);
+            list-style: none;
+        }
+
+        .answers summary::-webkit-details-marker { display: none; }
+
+        .answers summary::after {
+            content: "＋";
+            float: inline-end;
+            font-weight: 400;
+        }
+
+        .answers[open] summary::after { content: "−"; }
+
+        .answers ul {
+            margin: 4px 0 14px;
+            padding: 0;
+            list-style: none;
+        }
+
+        .answers li {
+            margin-bottom: 10px;
+            line-height: 1.7;
+        }
+
+        .ans-en {
+            direction: ltr;
+            text-align: left;
+            display: block;
+        }
+
+        .ans-en strong {
+            color: var(--primary);
+        }
+
+        .sheet-foot {
+            margin-top: 44px;
+            text-align: center;
+            color: var(--text-dim);
+            font-size: 0.9rem;
+        }
+
+        @media (max-width: 640px) {
+            .q-card { padding: 16px; }
+            .sheet-head h1 { font-size: 1.55rem; }
+            .rw-line { gap: 10px; }
+            .rw-original { font-size: 0.98rem; }
+            .rw-word { font-size: 0.92rem; }
+            .rw-answer { height: 26px; }
+        }
+
+        @media print {
+            .navbar, .sheet-foot { display: none !important; }
+            .q-card, .answers { break-inside: avoid; }
+            body { background: #fff; }
+        }
+    </style>
+</head>
+
+<body>
+
+    <nav class="navbar">
+        <div class="container nav-content">
+            <a href="index.html" class="brand">
+                <img src="img/logo.svg" alt="Daily English" class="brand-logo-full" id="brand-logo">
+            </a>
+            <div class="nav-links">
+                <a href="index.html" class="nav-link" data-en="Home" data-ar="الرئيسية">Home</a>
+                <div class="d-flex align-items-center gap-2">
+                    <button class="control-btn" id="theme-toggle" aria-label="Switch theme" title="Switch theme"></button>
+                    <button class="control-btn" id="lang-toggle">AR</button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="container" style="padding-top:120px; padding-bottom:80px;">
+        <div class="sheet">
+
+            <div class="sheet-head">
+                <h1 data-en="Rewrite questions" data-ar="أسئلة إعادة الصياغة">Rewrite questions</h1>
+                <p>
+                    <span data-en="Preparatory stage, three levels" data-ar="المرحلة الإعدادية، تلات مستويات">Preparatory
+                        stage, three levels</span>
+                    ·
+                    <span data-en="15 + 15 + 20 questions" data-ar="١٥ + ١٥ + ٢٠ سؤال">15 + 15 + 20 questions</span>
+                </p>
+            </div>
+
+            <div class="how-to">
+                <strong data-en="How to answer" data-ar="طريقة الإجابة">How to answer</strong>
+                <ol>
+                    <li data-en="Read the original sentence, then the word in brackets."
+                        data-ar="اقرأ الجملة الأصلية، وبعدها الكلمة اللي بين القوسين.">Read the original sentence, then
+                        the word in brackets.</li>
+                    <li data-en="Rewrite the sentence so it keeps the same meaning and uses that word."
+                        data-ar="أعد كتابة الجملة بنفس المعنى مع استخدام الكلمة دي.">Rewrite the sentence so it keeps the
+                        same meaning and uses that word.</li>
+                    <li data-en="Write the whole sentence, not just the missing word."
+                        data-ar="اكتب الجملة كاملة، مش الكلمة الناقصة بس.">Write the whole sentence, not just the
+                        missing word.</li>
+                    <li data-en="Write your answer on the dotted line under each sentence."
+                        data-ar="اكتب إجابتك على السطر المنقط اللي تحت كل جملة.">Write your answer on the dotted line under each sentence.</li>
+                </ol>
+            </div>
+
+            <section class="sheet-part" id="level-1">
+                <h2>
+                    <span data-en="Level 1" data-ar="المستوى الأول">Level 1</span>
+                    <span class="level-badge" data-en="First Preparatory" data-ar="أولى إعدادي">First Preparatory</span>
+                </h2>
+                <p class="part-note"
+                    data-en="Focus: Present simple, present continuous, past simple, will and going to, can and must, should, comparison, there is and there are, some and any, question words, possessives, gerunds."
+                    data-ar="القواعد: المضارع البسيط والمستمر، الماضي البسيط، will وgoing to، can وmust، should، المقارنة، there is/are، some وany، أدوات الاستفهام، الضمائر، والمصدر.">Focus: Present simple, present continuous, past simple, will and going to, can and must, should, comparison, there is and there are, some and any, question words, possessives, gerunds.</p>
+                <div class="rw-list">
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">1</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">Ali plays football every Friday.</span><span class="rw-word">(Does)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">2</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">They are watching TV at the moment.</span><span class="rw-word">(not)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">3</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">She went to the market yesterday.</span><span class="rw-word">(not)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">4</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">I am going to travel to Alexandria next week.</span><span class="rw-word">(will)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">5</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">It is not possible for me to swim.</span><span class="rw-word">(can&#x27;t)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">6</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">It is necessary for you to finish your homework.</span><span class="rw-word">(must)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">7</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">It is a good idea for you to see a doctor.</span><span class="rw-word">(should)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">8</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">Mona is taller than Sara.</span><span class="rw-word">(shorter)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">9</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">No other student in the class is as clever as Ahmed.</span><span class="rw-word">(cleverest)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">10</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">The street has three shops.</span><span class="rw-word">(There)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">11</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">We have no sugar at home.</span><span class="rw-word">(any)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">12</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">The film starts at seven o&#x27;clock.</span><span class="rw-word">(When)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">13</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">I go to school by bus.</span><span class="rw-word">(How)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">14</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">This book belongs to me.</span><span class="rw-word">(mine)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">15</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">I like to read stories.</span><span class="rw-word">(enjoy)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                </div>
+            </section>
+            <section class="sheet-part" id="level-2">
+                <h2>
+                    <span data-en="Level 2" data-ar="المستوى الثاني">Level 2</span>
+                    <span class="level-badge" data-en="Second Preparatory" data-ar="تانية إعدادي">Second Preparatory</span>
+                </h2>
+                <p class="part-note"
+                    data-en="Focus: Present perfect, past continuous, used to, future forms, modals, too and enough, so and such, linking words, conditionals, passive, reported speech."
+                    data-ar="القواعد: المضارع التام، الماضي المستمر، used to، صيغ المستقبل، الأفعال الناقصة، too وenough، so وsuch، أدوات الربط، الشرط، المبني للمجهول، والكلام المنقول.">Focus: Present perfect, past continuous, used to, future forms, modals, too and enough, so and such, linking words, conditionals, passive, reported speech.</p>
+                <div class="rw-list">
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">1</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">Ali started studying English three years ago.</span><span class="rw-word">(for)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">2</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">I have never been to Luxor.</span><span class="rw-word">(ever)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">3</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">They played football at four o&#x27;clock yesterday.</span><span class="rw-word">(were)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">4</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">He no longer smokes.</span><span class="rw-word">(used)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">5</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">I intend to visit Aswan next month.</span><span class="rw-word">(going)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">6</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">Perhaps he will come later.</span><span class="rw-word">(may)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">7</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">The coffee is too hot for me to drink.</span><span class="rw-word">(enough)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">8</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">It was such an interesting film that I watched it twice.</span><span class="rw-word">(so)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">9</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">He studied hard, so he passed the exam.</span><span class="rw-word">(because)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">10</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">Despite the rain, we went out.</span><span class="rw-word">(although)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">11</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">I don&#x27;t have a car, so I can&#x27;t drive to work.</span><span class="rw-word">(would)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">12</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">Someone built this school in 1990.</span><span class="rw-word">(was)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">13</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">He said to me, &quot;I am tired.&quot;</span><span class="rw-word">(told)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">14</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">I finished my homework a few minutes ago.</span><span class="rw-word">(just)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">15</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">This book is more interesting than that one.</span><span class="rw-word">(less)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                </div>
+            </section>
+            <section class="sheet-part" id="level-3">
+                <h2>
+                    <span data-en="Level 3" data-ar="المستوى الثالث">Level 3</span>
+                    <span class="level-badge" data-en="Third Preparatory" data-ar="تالتة إعدادي">Third Preparatory</span>
+                </h2>
+                <p class="part-note"
+                    data-en="Focus: Past perfect, passive voice, reported speech, all conditionals, relative clauses, wish, unless, although and despite, too and enough, question tags, connectors."
+                    data-ar="القواعد: الماضي التام، المبني للمجهول، الكلام المنقول، كل أنواع الشرط، جمل الوصل، wish، unless، although وdespite، too وenough، الأسئلة الذيلية، وأدوات الربط.">Focus: Past perfect, passive voice, reported speech, all conditionals, relative clauses, wish, unless, although and despite, too and enough, question tags, connectors.</p>
+                <div class="rw-list">
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">1</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">When I reached the station, the train had already left.</span><span class="rw-word">(by the time)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">2</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">He had finished his work, then he went home.</span><span class="rw-word">(after)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">3</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">They have repaired the road.</span><span class="rw-word">(been)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">4</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">You must clean your room.</span><span class="rw-word">(must be)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">5</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">She asked, &quot;Where do you live?&quot;</span><span class="rw-word">(asked)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">6</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">He said, &quot;I will call you tomorrow.&quot;</span><span class="rw-word">(would)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">7</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">He didn&#x27;t study, so he failed.</span><span class="rw-word">(would)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">8</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">I am not rich, so I can&#x27;t buy a car.</span><span class="rw-word">(If)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">9</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">The man is my teacher. He is standing there.</span><span class="rw-word">(who)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">10</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">This is the house. I was born in it.</span><span class="rw-word">(where)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">11</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">I am sorry I don&#x27;t have a bike.</span><span class="rw-word">(wish)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">12</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">If you don&#x27;t study, you will fail.</span><span class="rw-word">(unless)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">13</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">Although he was ill, he went to school.</span><span class="rw-word">(despite)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">14</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">The box is so heavy that I can&#x27;t carry it.</span><span class="rw-word">(too)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">15</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">It was such a good film that we watched it twice.</span><span class="rw-word">(so)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">16</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">No other player in the team is as good as him.</span><span class="rw-word">(best)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">17</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">She doesn&#x27;t like coffee.</span><span class="rw-word">(does)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">18</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">He stopped smoking last year.</span><span class="rw-word">(gave)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">19</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">He was tired. He finished the work.</span><span class="rw-word">(however)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">20</span>
+                        <div class="rw-body">
+                            <p class="rw-line"><span class="rw-original">She doesn&#x27;t play tennis any more.</span><span class="rw-word">(used)</span></p>
+                            <div class="rw-answer"></div>
+                        </div>
+                    </div>
+                </div>
+                </div>
+            </section>
+
+            <p class="sheet-foot">
+                <span data-en="Good luck." data-ar="بالتوفيق.">Good luck.</span>
+            </p>
+
+        </div>
+    </main>
+
+    <script>
+        // Nothing to do: this page is the student's sheet, so it carries no
+        // answer key. The answers stay in the teacher's bank and in the exam
+        // preview, which need a teacher session.
+    </script>
+</body>
+
+</html>

@@ -94,6 +94,7 @@ async function initStudentPage(userData) {
     }
 
     renderQuizIntro();
+    paintTeacherBrand();
 
     const scoreDisplay = document.getElementById('nav-score-display');
     if (scoreDisplay) scoreDisplay.textContent = fmtPoints(currentUser.totalScore);
@@ -210,6 +211,7 @@ function renderPendingScreen() {
 function showAlreadyCompleted(resultData) {
     const quizArea = document.getElementById('quiz-area');
     const progressArea = document.getElementById('progress-area');
+    const resultKind = resultData.kind || (window.examKindFor ? window.examKindFor(currentUser?.gradeId) : 'daily');
     if (progressArea) progressArea.classList.add('hidden');
 
     const total = resultData.total || dailyQuestions.length || 5;
@@ -219,16 +221,30 @@ function showAlreadyCompleted(resultData) {
       <div class="done-mark">${MARK_OK}</div>
       <h2 class="mb-2" data-en="Done for today" data-ar="انتهيت لليوم">Done for today</h2>
       <p class="text-muted mb-4" data-en="You already finished today's quiz. Come back tomorrow." data-ar="أنهيت اختبار اليوم. عد غداً.">You already finished today's quiz. Come back tomorrow.</p>
+      <div class="exam-kind-line"><span class="exam-kind-badge ${resultKind}">${window.examKindLabel(resultKind)}</span></div>
       <div class="stats-grid" style="max-width: 320px; margin: 0 auto 32px;">
         <div class="stats-card">
           <span class="label" data-en="Today's Score" data-ar="نتيجة اليوم">Today's Score</span>
           <span class="value text-gradient score-fraction">${resultData.score} / ${total}</span>
         </div>
       </div>
+      <!-- She keeps her certificate after a reload, not only in the minute she finished. -->
+      <div id="certificate-block" class="certificate-block hidden">
+        <div class="certificate-frame">
+          <canvas id="certificate-canvas" role="img" aria-label="شهادة تقدير"></canvas>
+        </div>
+        <div class="certificate-actions">
+          <button class="btn btn-primary" onclick="downloadCertificate()"
+            data-en="Download the certificate" data-ar="تحميل الشهادة (صورة)">تحميل الشهادة (صورة)</button>
+          <button class="btn btn-outline" onclick="printCertificate()"
+            data-en="Print" data-ar="طباعة">طباعة</button>
+        </div>
+      </div>
       <a href="leaderboard.html" class="btn btn-primary" data-en="View rankings" data-ar="عرض الترتيب">View rankings</a>
     </div>`;
 
     if (window.ui) ui.translate(quizArea);
+    mountCertificate(resultData.score || 0, total, resultKind);
 }
 
 async function loadDailyQuestions() {
@@ -343,8 +359,11 @@ function showPrepScreen() {
         ? ['توضيت', 'قلت «بسم الله»', 'قريت سورة الفاتحة', 'صليت على النبي ﷺ', 'دعيت بالتوفيق']
         : ['I made wudu', 'I said "Bismillah"', 'I recited Surah Al-Fatihah', 'I sent blessings on the Prophet ﷺ', 'I prayed for success'];
 
+    // The kind of paper she is about to sit, before she starts it.
+    const prepKind = window.examKindFor ? window.examKindFor(currentUser?.gradeId) : 'daily';
     quizArea.innerHTML = `
     <div class="quiz-card prep-card">
+      <div class="exam-kind-line"><span class="exam-kind-badge ${prepKind}">${window.examKindLabel(prepKind)}</span></div>
       <h2 class="prep-title">${isAr ? 'قبل ما تبدأ' : 'Before you start'}</h2>
       <p class="text-muted prep-sub">${isAr
         ? 'علّم على الخمسة كلهم، وبعدها زرار البدء هيفتح. الوقت مش بيبدأ غير لما تضغط ابدأ.'
@@ -384,9 +403,20 @@ function showPrepScreen() {
     });
 }
 
+/* Her teacher's name and photo in the two places she meets them: beside the
+ * welcome line, and small on the exam screen. Nothing at all when the teacher
+ * has not set a name or a photo. */
+function paintTeacherBrand() {
+    const home = document.getElementById('teacher-brand');
+    if (home) home.innerHTML = window.teacherBrandHTML(44);
+    const exam = document.getElementById('exam-teacher');
+    if (exam) exam.innerHTML = window.teacherBrandHTML(28);
+}
+
 /* Rebuild the student page strings after a language switch: the points chip
  * and the leaderboard link are generated, so translate() cannot reach them. */
 window.refreshDynamicContent = function () {
+    paintTeacherBrand();
     if (currentUser) {
         const scoreDisplay = document.getElementById('nav-score-display');
         if (scoreDisplay) scoreDisplay.textContent = fmtPoints(currentUser.totalScore);
@@ -426,6 +456,18 @@ window.refreshDynamicContent = function () {
         console.warn('Language re-render skipped:', e);
     }
 };
+
+/* Answers are compared after this: case, punctuation and extra spaces should
+   never decide whether a student was right. Used by the marking and the review,
+   so the two can never disagree. */
+function normalizeAns(value) {
+    return String(value == null ? '' : value)
+        .toLowerCase()
+        .replace(/[\u2018\u2019\u201B]/g, "'")
+        .replace(/[.,!?;:\"'()\[\]\u2014\u2013-]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
 
 function renderQuestion() {
     if (prepPending) return showPrepScreen();
@@ -470,9 +512,14 @@ function renderQuestion() {
     const pct = ((currentQuestionIndex + 1) / dailyQuestions.length) * 100;
     if (bar) bar.style.width = pct + '%';
 
-    // Build options HTML
+    // Build the answering area for the question's type.
     let optionsHTML = '';
-    if (q.options && q.options.length > 0) {
+
+    if (q.type === 'word-box') {
+        optionsHTML = wordBoxHTML(q);
+    } else if (q.type === 'rewrite') {
+        optionsHTML = rewriteHTML(q);
+    } else if (q.options && q.options.length > 0) {
         optionsHTML = '<div class="quiz-options">';
         const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
         q.options.forEach((opt, idx) => {
@@ -525,6 +572,107 @@ function renderQuestion() {
     if (window.ui) ui.translate(quizArea);
 }
 
+/* Read and complete: a passage with four numbered gaps and a word box above it.
+ * Tapping a word drops it into the next empty gap, in order; tapping a filled
+ * gap gives the word back. The four chosen words are kept in answers[q.id] as
+ * "w1|w2|w3|w4", so the existing marking and review work unchanged. */
+function wordBoxHTML(q) {
+    const isAr = window.ui?.lang === 'ar';
+    const words = Array.isArray(q.words) ? q.words : [];
+    const gaps = (q.answers || []).length || 4;
+    const chosen = String(answers[q.id] || '').split('|');
+    const slots = [];
+    for (let i = 0; i < gaps; i++) slots.push(chosen[i] ? chosen[i] : '');
+    const used = slots.filter(Boolean);
+
+    /* One real input per gap, numbered, sitting in the passage where the gap
+       is. The word box above it is a reference she can also tap. */
+    const passage = String(q.questionText || '').replace(/\[(\d)\]/g, (m, n) => {
+        const i = Number(n) - 1;
+        return `<span class="wb-gap-wrap"><span class="wb-gap-num">${n}</span><input
+            type="text" class="wb-gap-input" dir="ltr" autocomplete="off" spellcheck="false"
+            data-slot="${i}" value="${escapeHTML(slots[i] || '')}"
+            oninput="wbGapInput('${q.id}', this)"
+            aria-label="${isAr ? 'الفراغ ' + n : 'Gap ' + n}"></span>`;
+    });
+
+    const chips = words.map((w) => {
+        const isUsed = used.indexOf(w) !== -1;
+        return `<button type="button" class="wb-chip ${isUsed ? 'is-used' : ''}" ${isUsed ? 'disabled' : ''}
+            onclick="wbPickWord('${q.id}', '${escapeHTML(w)}')">${escapeHTML(w)}</button>`;
+    }).join('');
+
+    return `
+        <div class="wb-box">
+            <span class="wb-box-title">${isAr ? 'صندوق الكلمات' : 'Word box'}</span>
+            <div class="wb-chips">${chips}</div>
+        </div>
+        <div class="wb-passage" dir="ltr">${passage}</div>
+        <div class="wb-hint">${isAr
+            ? 'اكتب الكلمة في كل فراغ، أو دوس على الكلمة في الصندوق تنزل في الفراغ اللي بعده.'
+            : 'Type the word in each gap, or tap a word in the box to drop it in the next gap.'}</div>`;
+}
+
+/* Typing in one gap rewrites the whole answer, so the marking always reads the
+   four boxes in gap order. The chips update in place: no re-render, no lost
+   caret. */
+window.wbGapInput = function (qid, el) {
+    const q = dailyQuestions.find((i) => i.id === qid);
+    if (!q) return;
+    const gaps = (q.answers || []).length || 4;
+    const vals = [...document.querySelectorAll('.wb-gap-input')].map((i) => i.value.trim());
+    while (vals.length < gaps) vals.push('');
+    answers[qid] = vals.join('|');
+    const taken = vals.filter(Boolean);
+    document.querySelectorAll('.wb-chip').forEach((c) => {
+        const w = c.textContent.trim();
+        const isUsed = taken.indexOf(w) !== -1;
+        c.classList.toggle('is-used', isUsed);
+        c.disabled = isUsed;
+    });
+};
+
+/* Rewrite: the original sentence, the word that must be used, and a box for the
+ * whole rewritten sentence. */
+function rewriteHTML(q) {
+    const isAr = window.ui?.lang === 'ar';
+    /* The paper sheet's shape: the sentence with the required word in brackets
+       at the end of the line, and a dotted line underneath for the whole
+       sentence. The answer itself is never shown here. */
+    return `
+        <div class="rw-line">
+            <span class="rw-original">${escapeHTML(q.questionText || '')}</span>
+            <span class="rw-word">(${escapeHTML(q.rewriteWord || '')})</span>
+        </div>
+        <input type="text" class="rw-answer-input" id="text-answer" dir="ltr"
+            autocomplete="off" spellcheck="false"
+            placeholder="${isAr ? 'اكتب الجملة كاملة' : 'Write the whole sentence'}"
+            value="${escapeHTML(answers[q.id] || '')}"
+            oninput="answers['${q.id}']=this.value">`;
+}
+
+window.wbPickWord = function (qid, word) {
+    const q = dailyQuestions.find((i) => i.id === qid);
+    if (!q) return;
+    const gaps = (q.answers || []).length || 4;
+    const slots = [...document.querySelectorAll('.wb-gap-input')].map((el) => el.value.trim());
+    while (slots.length < gaps) slots.push('');
+    if (slots.indexOf(word) !== -1) return;
+    const slot = slots.indexOf('');
+    if (slot === -1) return;
+    slots[slot] = word;
+    answers[qid] = slots.join('|');
+    renderQuestion();
+};
+
+window.wbClearGap = function (qid, index) {
+    const slots = String(answers[qid] || '').split('|');
+    if (!slots[index]) return;
+    slots[index] = '';
+    answers[qid] = slots.join('|');
+    renderQuestion();
+};
+
 /* The instruction belongs to the student's language; the English material
  * (sentence, words, options) stays untouched and LTR. */
 function questionBodyHTML(q, isAr) {
@@ -544,6 +692,22 @@ function questionBodyHTML(q, isAr) {
         const prompt = isAr ? 'صحّح الخطأ في الجملة:' : 'Fix the error in this sentence:';
         return `<div class="q-instruction">${prompt}</div>
                 <div class="q-material" dir="ltr">${escapeHTML(sentence)}</div>`;
+    }
+
+    /* A rewrite question and a complete-the-text carry their own material, so
+       they get their own instruction and no second copy of the sentence. */
+    if (type === 'rewrite') {
+        const prompt = isAr
+            ? 'أعد كتابة الجملة باستخدام الكلمة اللي بين القوسين:'
+            : 'Rewrite the sentence using the word in brackets:';
+        return `<div class="q-instruction">${prompt}</div>`;
+    }
+
+    if (type === 'word-box') {
+        const prompt = isAr
+            ? 'أكمل النص بالكلمات من الصندوق:'
+            : 'Complete the text with the words from the box:';
+        return `<div class="q-instruction">${prompt}</div>`;
     }
 
     const prompt = isAr ? 'اختر الإجابة الصحيحة:' : 'Choose the correct answer:';
@@ -588,9 +752,7 @@ window.submitQuiz = async function (opts = {}) {
 
     let score = 0;
     dailyQuestions.forEach(q => {
-        const given = (answers[q.id] || '').toString().toLowerCase().trim();
-        const correct = (q.correctAnswer || '').toString().toLowerCase().trim();
-        if (given === correct) score++;
+        if (normalizeAns(answers[q.id]) === normalizeAns(q.correctAnswer)) score++;
     });
 
     const today = getTodayString();
@@ -606,7 +768,8 @@ window.submitQuiz = async function (opts = {}) {
             options: Array.isArray(q.options) ? q.options : [],
             chosen: given,
             correct: q.correctAnswer,
-            ok: given.toLowerCase() === String(q.correctAnswer || '').toLowerCase()
+            words: Array.isArray(q.words) ? q.words : undefined,
+            ok: normalizeAns(given) === normalizeAns(q.correctAnswer)
         };
     });
     const result = {
@@ -616,6 +779,9 @@ window.submitQuiz = async function (opts = {}) {
         // The grade the paper belonged to. If she moves the student up a year
         // later, this result stays in the grade it was sat in.
         gradeId: currentUser.gradeId || '',
+        // Which paper this was. Kept with the result so the certificate she
+        // reopens later is the same one she earned.
+        kind: window.examKindFor ? window.examKindFor(currentUser.gradeId) : 'daily',
         answers: answerSheet
     };
 
@@ -701,8 +867,71 @@ window.retrySaveResult = async function () {
     }
 };
 
+/* A result of 80% or more earns the certificate. It is drawn once on a canvas,
+   so the picture she downloads and the page she prints are the same thing. */
+async function mountCertificate(score, total, kind) {
+    if (!window.Certificate || !window.Certificate.eligible(score, total)) return;
+    const host = document.getElementById('certificate-block');
+    const canvas = document.getElementById('certificate-canvas');
+    if (!host || !canvas) return;
+    // The certificate is English, so the grade and the signature are taken in
+    // English too, whatever language the site around it is showing.
+    const grade = (window.getGrades ? window.getGrades() : []).find((g) => g.id === currentUser?.gradeId);
+    const signName = typeof window.getTeacherNameEn === 'function'
+        ? window.getTeacherNameEn()
+        : 'Teacher';
+    try {
+        const built = await window.Certificate.build({
+            // English certificate: prefer her registered Latin name when the
+            // record has one, otherwise the name she is actually registered by.
+            studentName: String(currentUser?.nameEn || '').trim() || window.displayName(currentUser),
+            score,
+            total,
+            examName: 'Daily Exam',
+            examKind: kind === 'final' ? 'final' : 'daily',
+            gradeLabel: grade ? (grade.nameEn || '') : '',
+            date: window.Certificate.formatDate(),
+            teacherName: signName,
+            logo: 'img/icon-192.png'
+        });
+        canvas.width = built.width;
+        canvas.height = built.height;
+        canvas.getContext('2d').drawImage(built, 0, 0);
+        canvas.dataset.student = window.displayName(currentUser);
+        host.classList.remove('hidden');
+    } catch (e) {
+        console.error('Certificate render failed:', e);
+    }
+}
+
+window.downloadCertificate = function () {
+    const canvas = document.getElementById('certificate-canvas');
+    if (canvas && window.Certificate) window.Certificate.download(canvas, canvas.dataset.student);
+};
+
+window.printCertificate = function () {
+    // Printing the page itself would carry the whole results screen onto paper,
+    // so we print a clean sheet that holds nothing but the certificate.
+    const canvas = document.getElementById('certificate-canvas');
+    if (!canvas) return;
+    let url;
+    try { url = canvas.toDataURL('image/png'); } catch (e) { window.print(); return; }
+    const win = window.open('', '_blank');
+    if (!win) { window.print(); return; }
+    win.document.open();
+    win.document.write('<!doctype html><html><head><meta charset="utf-8">'
+        + '<title>Certificate of Excellence</title>'
+        + '<style>@page{size:A4 landscape;margin:0}html,body{margin:0;padding:0;background:#fff}'
+        + 'img{display:block;width:100%;height:auto}</style></head><body>'
+        + '<img src="' + url + '" alt="certificate"></body></html>');
+    win.document.close();
+    win.focus();
+    setTimeout(function () { try { win.print(); } catch (e) {} }, 300);
+};
+
 function showResult(score, total) {
     const pct = Math.round((score / total) * 100);
+    const resultKind = window.examKindFor ? window.examKindFor(currentUser?.gradeId) : 'daily';
     const msg = pct >= 80
         ? { en: 'Strong result.', ar: 'نتيجة ممتازة.' }
         : pct >= 60
@@ -717,6 +946,7 @@ function showResult(score, total) {
         <div class="quiz-card text-center fade-in" style="padding:60px 40px;">
             <div id="result-reminder" class="mb-4"></div>
             <div id="save-status" class="save-status"></div>
+            <div class="exam-kind-line"><span class="exam-kind-badge ${resultKind}">${window.examKindLabel(resultKind)}</span></div>
             <div style="font-size:2.5rem; font-weight:700; margin-bottom:20px; color:var(--primary);">${score}/${total}</div>
             <h2 class="hero-title mb-2" style="font-size:1.75rem;" data-en="${msg.en}" data-ar="${msg.ar}">${msg.en}</h2>
             <p class="text-muted mb-4" data-en="Today's quiz is complete." data-ar="اكتمل اختبار اليوم.">Today's quiz is complete.</p>
@@ -735,9 +965,7 @@ function showResult(score, total) {
 
             <div class="quiz-review mb-4" style="text-align:left; max-width:480px; margin:0 auto 32px;">
                 ${dailyQuestions.map((q, i) => {
-        const given = (answers[q.id] || '').toLowerCase().trim();
-        const correct = (q.correctAnswer || '').toLowerCase().trim();
-        const ok = given === correct;
+        const ok = normalizeAns(answers[q.id]) === normalizeAns(q.correctAnswer);
         return `
                     <div style="display:flex; justify-content:space-between; align-items:center;
                         padding:12px 16px; margin-bottom:10px; border-radius:12px;
@@ -752,11 +980,27 @@ function showResult(score, total) {
     }).join('')}
             </div>
 
+            <!-- Certificate of appreciation: only for a result of 80% or more. -->
+            <div id="certificate-block" class="certificate-block hidden">
+                <div class="certificate-frame">
+                    <canvas id="certificate-canvas" role="img"
+                        aria-label="شهادة تقدير"></canvas>
+                </div>
+                <div class="certificate-actions">
+                    <button class="btn btn-primary" onclick="downloadCertificate()"
+                        data-en="Download the certificate" data-ar="تحميل الشهادة (صورة)">تحميل الشهادة (صورة)</button>
+                    <button class="btn btn-outline" onclick="printCertificate()"
+                        data-en="Print" data-ar="طباعة">طباعة</button>
+                </div>
+            </div>
+
             <div class="d-flex gap-3 justify-content-center flex-wrap">
                 <a href="leaderboard.html" class="btn btn-primary" data-en="View rankings" data-ar="عرض الترتيب">View rankings</a>
                 <button class="btn btn-outline" onclick="location.reload()" data-en="↩ Done" data-ar="↩ تم">↩ Done</button>
             </div>
         </div>`;
+
+    mountCertificate(score, total, resultKind);
 
     if (window.Reminders) {
         Reminders.mount(document.getElementById('result-reminder'), currentUser?.id, { dismissible: true, level: Reminders.maxLevelFor(currentUser?.gradeId) });

@@ -128,6 +128,12 @@ function mergeDatabase(currentState, inputData, actor = {}) {
     state.questions = input.questions;
   }
 
+  // The copy of the bank kept when a teacher wipes it, so the wipe can be
+  // undone later, from any device. An explicit null clears it.
+  if (isTeacher && Object.prototype.hasOwnProperty.call(input, 'questionsBackup')) {
+    state.questionsBackup = input.questionsBackup || null;
+  }
+
   if (isTeacher && input.config) {
     state.config = { ...state.config, ...input.config };
   }
@@ -222,10 +228,21 @@ function mergeStudentData(currentState, inputData, actor = {}) {
           }))
         : [];
 
+      // Which paper this was. Taken from the exam the teacher published for
+      // that grade on that day when the store has it, so the certificate the
+      // student reopens is the one the paper actually was.
+      const gid = res.gradeId ? String(res.gradeId).slice(0, 20) : '';
+      const published = gid ? state.config?.exams?.[gid] : null;
+      const kind = (published && published.date === date && published.kind === 'final')
+        ? 'final'
+        : (res.kind === 'final' ? 'final' : 'daily');
+
       state.dailyResults[uid][date] = {
         score,
         total: Number(res.total) || 0,
         timestamp: Number(res.timestamp) || Date.now(),
+        kind,
+        ...(gid ? { gradeId: gid } : {}),
         ...(answers.length ? { answers } : {})
       };
     }

@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <script>
+        // Arabic before first paint, same as every other page.
+        (function () {
+            try {
+                var lang = localStorage.getItem('lang') || 'ar';
+                var rtl = lang === 'ar';
+                document.documentElement.setAttribute('lang', lang);
+                document.documentElement.setAttribute('dir', rtl ? 'rtl' : 'ltr');
+                if (rtl) document.documentElement.classList.add('lang-ar');
+            } catch (e) { /* storage blocked: stay LTR */ }
+        })();
+    </script>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Practice sheet - Daily English</title>
+    <link rel="icon" href="img/favicon-32.png" sizes="32x32" type="image/png">
+    <link rel="icon" href="img/favicon-16.png" sizes="16x16" type="image/png">
+    <link rel="icon" href="img/logo.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+    <meta name="theme-color" content="#141816">
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css?v=20261221">
+    <script src="js/db-service.js"></script>
+    <script src="js/ui-sync.js" defer></script>
+
+    <style>
+        /* ---- Practice sheet ---- */
+        .sheet {
+            max-width: 860px;
+            margin: 0 auto;
+        }
+
+        .sheet-head {
+            text-align: center;
+            margin-bottom: 34px;
+        }
+
+        .sheet-head h1 {
+            font-size: 1.9rem;
+            margin-bottom: 6px;
+        }
+
+        .sheet-head p {
+            color: var(--text-dim);
+            margin: 0;
+        }
+
+        .sheet-part {
+            margin-top: 44px;
+        }
+
+        .sheet-part > h2 {
+            font-size: 1.25rem;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 6px;
+        }
+
+        .sheet-part > .part-note {
+            color: var(--text-dim);
+            font-size: 0.92rem;
+            margin-bottom: 18px;
+        }
+
+        .q-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md, 14px);
+            padding: 18px 20px;
+            margin-bottom: 14px;
+        }
+
+        .q-stem {
+            display: flex;
+            gap: 12px;
+            align-items: flex-start;
+            direction: ltr;
+            text-align: left;
+        }
+
+        .q-num {
+            flex: 0 0 auto;
+            min-width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            background: rgba(var(--primary-rgb), 0.14);
+            color: var(--primary);
+            font-weight: 700;
+            font-size: 0.9rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .q-text {
+            font-size: 1.05rem;
+            line-height: 1.7;
+            color: var(--text-main);
+        }
+
+        .q-blank {
+            display: inline-block;
+            min-width: 74px;
+            border-bottom: 2px solid var(--primary);
+            transform: translateY(-2px);
+        }
+
+        .q-options {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px 18px;
+            margin: 14px 0 0 42px;
+            direction: ltr;
+        }
+
+        .q-option {
+            display: flex;
+            gap: 8px;
+            align-items: baseline;
+            font-size: 1rem;
+            color: var(--text-main);
+            line-height: 1.6;
+        }
+
+        .q-letter {
+            color: var(--text-dim);
+            font-weight: 700;
+            font-size: 0.85rem;
+            min-width: 16px;
+        }
+
+        /* ---- Word box + completion texts ---- */
+        .word-box {
+            border: 1px dashed rgba(var(--primary-rgb), 0.55);
+            background: rgba(var(--primary-rgb), 0.07);
+            border-radius: 12px;
+            padding: 12px 14px;
+            margin-bottom: 14px;
+            direction: ltr;
+        }
+
+        .word-box-title {
+            display: block;
+            font-size: 0.78rem;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--primary);
+            margin-bottom: 8px;
+        }
+
+        .word-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .word-chip {
+            background: var(--bg-input, rgba(255, 255, 255, 0.06));
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            padding: 5px 12px;
+            font-size: 0.95rem;
+            color: var(--text-main);
+        }
+
+        .passage {
+            direction: ltr;
+            text-align: left;
+            line-height: 2;
+            font-size: 1.02rem;
+            color: var(--text-main);
+        }
+
+        .gap {
+            display: inline-flex;
+            align-items: baseline;
+            gap: 4px;
+            min-width: 84px;
+            border-bottom: 2px solid var(--primary);
+            text-align: center;
+            font-size: 0.9rem;
+            color: var(--primary);
+            font-weight: 700;
+            transform: translateY(-2px);
+        }
+
+        /* One input per gap: the number stays on the line, the word is typed
+           into it. Same shape as the exam, so practice and the paper match. */
+        .gap .gap-input {
+            font-family: inherit;
+            font-size: 0.9rem;
+            font-weight: 700;
+            width: 92px;
+            min-height: 30px;
+            padding: 0 2px;
+            background: transparent;
+            border: 0;
+            border-radius: 0;
+            color: inherit;
+            direction: ltr;
+            text-align: left;
+        }
+
+        .gap .gap-input:focus {
+            outline: none;
+            background: rgba(var(--primary-rgb, 34, 197, 94), 0.10);
+        }
+
+        @media (max-width: 640px) {
+            .gap .gap-input { width: 74px; font-size: 0.86rem; }
+        }
+
+        /* ---- Interactive word box ---- */
+        .word-chip {
+            cursor: pointer;
+            font-family: inherit;
+            color: var(--text-main);
+            transition: transform 0.12s ease, opacity 0.2s ease, border-color 0.2s ease;
+        }
+
+        .word-chip:hover:not(:disabled) { border-color: var(--primary); }
+        .word-chip:active:not(:disabled) { transform: scale(0.96); }
+
+        /* A word already used in the text: dimmed and struck through, so what is
+           left in the box is obvious at a glance. */
+        .word-chip.is-used {
+            opacity: 0.4;
+            text-decoration: line-through;
+            cursor: default;
+        }
+
+        .gap.is-filled {
+            color: var(--text-main);
+            border-bottom-color: var(--primary);
+        }
+
+        .gap .gap-num {
+            font-size: 0.78rem;
+            color: var(--primary);
+            opacity: 0.85;
+        }
+
+        .gap .gap-word { font-weight: 700; }
+
+        .gap.is-ok { color: #34d399; border-bottom-color: #34d399; }
+        .gap.is-ok .gap-num { color: #34d399; }
+
+        .gap.is-bad { color: #f87171; border-bottom-color: #f87171; }
+        .gap.is-bad .gap-num { color: #f87171; }
+
+        .wc-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 16px;
+        }
+
+        .wc-actions .btn { flex: 1 1 auto; }
+
+        .wc-feedback {
+            margin: 10px 0 0;
+            min-height: 22px;
+            font-size: 0.92rem;
+            font-weight: 600;
+        }
+
+        .wc-feedback.ok { color: #34d399; }
+        .wc-feedback.bad { color: #f87171; }
+
+        /* ---- Answers ---- */
+        .answers {
+            margin-top: 18px;
+            background: rgba(var(--primary-rgb), 0.06);
+            border: 1px solid rgba(var(--primary-rgb), 0.25);
+            border-radius: 12px;
+            padding: 6px 16px;
+        }
+
+        .answers summary {
+            cursor: pointer;
+            padding: 10px 0;
+            font-weight: 700;
+            color: var(--primary);
+            list-style: none;
+        }
+
+        .answers summary::-webkit-details-marker { display: none; }
+
+        .answers summary::after {
+            content: "＋";
+            float: inline-end;
+            font-weight: 400;
+        }
+
+        .answers[open] summary::after { content: "−"; }
+
+        .answers ol,
+        .answers ul {
+            margin: 4px 0 14px;
+            padding: 0;
+            list-style: none;
+        }
+
+        .answers li {
+            margin-bottom: 12px;
+            line-height: 1.7;
+        }
+
+        /* English answer on its own left-to-right line, Arabic note under it on
+           the right: mixing the two inside one RTL line put the numbers in the
+           wrong place on a phone. */
+        .ans-en {
+            direction: ltr;
+            text-align: left;
+            display: block;
+        }
+
+        .ans-en strong {
+            color: var(--primary);
+        }
+
+        .ans-note {
+            display: block;
+            direction: rtl;
+            text-align: right;
+            color: var(--text-dim);
+            font-size: 0.88rem;
+        }
+
+        .sheet-foot {
+            margin-top: 44px;
+            text-align: center;
+            color: var(--text-dim);
+            font-size: 0.9rem;
+        }
+
+        @media (max-width: 640px) {
+            .q-options {
+                grid-template-columns: 1fr;
+                margin-inline-start: 0;
+                gap: 6px;
+            }
+
+            .q-card { padding: 16px; }
+            .q-text { font-size: 1rem; }
+            .sheet-head h1 { font-size: 1.55rem; }
+        }
+
+        @media print {
+            .navbar, .sheet-foot .no-print { display: none !important; }
+            .q-card, .answers { break-inside: avoid; }
+            body { background: #fff; }
+        }
+    </style>
+</head>
+
+<body>
+
+    <nav class="navbar">
+        <div class="container nav-content">
+            <a href="index.html" class="brand">
+                <img src="img/logo.svg" alt="Daily English" class="brand-logo-full" id="brand-logo">
+            </a>
+            <div class="nav-links">
+                <a href="index.html" class="nav-link" data-en="Home" data-ar="الرئيسية">Home</a>
+                <div class="d-flex align-items-center gap-2">
+                    <button class="control-btn" id="theme-toggle" aria-label="Switch theme" title="Switch theme"></button>
+                    <button class="control-btn" id="lang-toggle">AR</button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="container" style="padding-top:120px; padding-bottom:80px;">
+        <div class="sheet">
+
+            <div class="sheet-head">
+                <h1 data-en="Practice sheet" data-ar="ورقة أسئلة">Practice sheet</h1>
+                <p>
+                    <span data-en="First year preparatory" data-ar="الصف الأول الإعدادي">First year preparatory</span>
+                    ·
+                    <span data-en="Two parts: multiple choice and text completion"
+                        data-ar="جزئين: اختيار من متعدد، وإكمال نص">Two parts: multiple choice and text completion</span>
+                </p>
+            </div>
+
+            <!-- ================= Part 1 ================= -->
+            <section class="sheet-part">
+                <h2>
+                    <span data-en="Part one: Choose the correct answer" data-ar="أولًا: اختر الإجابة الصحيحة">Part
+                        one: Choose the correct answer</span>
+                </h2>
+                <p class="part-note"
+                    data-en="Read each sentence and choose a, b, c or d. One answer only."
+                    data-ar="اقرأ كل جملة واختر a أو b أو c أو d. إجابة واحدة فقط.">
+                    Read each sentence and choose a, b, c or d. One answer only.
+                </p>
+
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">1</span>
+                        <span class="q-text">My brother usually <span class="q-blank"></span> his teeth before he goes
+                            to bed.</span>
+                    </div>
+                    <div class="q-options">
+                        <span class="q-option"><span class="q-letter">a</span> brushes</span>
+                        <span class="q-option"><span class="q-letter">b</span> is brushing</span>
+                        <span class="q-option"><span class="q-letter">c</span> brush</span>
+                        <span class="q-option"><span class="q-letter">d</span> brushed</span>
+                    </div>
+                </div>
+
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">2</span>
+                        <span class="q-text">We have to hand in our science project <span class="q-blank"></span>
+                            Friday morning.</span>
+                    </div>
+                    <div class="q-options">
+                        <span class="q-option"><span class="q-letter">a</span> until</span>
+                        <span class="q-option"><span class="q-letter">b</span> by</span>
+                        <span class="q-option"><span class="q-letter">c</span> since</span>
+                        <span class="q-option"><span class="q-letter">d</span> for</span>
+                    </div>
+                </div>
+
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">3</span>
+                        <span class="q-text">My grandmother <span class="q-blank"></span> in a small village near
+                            Mansoura since 2010.</span>
+                    </div>
+                    <div class="q-options">
+                        <span class="q-option"><span class="q-letter">a</span> lives</span>
+                        <span class="q-option"><span class="q-letter">b</span> lived</span>
+                        <span class="q-option"><span class="q-letter">c</span> has lived</span>
+                        <span class="q-option"><span class="q-letter">d</span> is living</span>
+                    </div>
+                </div>
+
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">4</span>
+                        <span class="q-text">This soup tastes <span class="q-blank"></span> than the one we had
+                            yesterday.</span>
+                    </div>
+                    <div class="q-options">
+                        <span class="q-option"><span class="q-letter">a</span> good</span>
+                        <span class="q-option"><span class="q-letter">b</span> well</span>
+                        <span class="q-option"><span class="q-letter">c</span> better</span>
+                        <span class="q-option"><span class="q-letter">d</span> best</span>
+                    </div>
+                </div>
+
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">5</span>
+                        <span class="q-text">If you feel dizzy, you should <span class="q-blank"></span> down and
+                            rest for a while.</span>
+                    </div>
+                    <div class="q-options">
+                        <span class="q-option"><span class="q-letter">a</span> lie</span>
+                        <span class="q-option"><span class="q-letter">b</span> lay</span>
+                        <span class="q-option"><span class="q-letter">c</span> lying</span>
+                        <span class="q-option"><span class="q-letter">d</span> laid</span>
+                    </div>
+                </div>
+
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">6</span>
+                        <span class="q-text">Our team won the match, <span class="q-blank"></span> we did not play very
+                            well.</span>
+                    </div>
+                    <div class="q-options">
+                        <span class="q-option"><span class="q-letter">a</span> because</span>
+                        <span class="q-option"><span class="q-letter">b</span> although</span>
+                        <span class="q-option"><span class="q-letter">c</span> so</span>
+                        <span class="q-option"><span class="q-letter">d</span> unless</span>
+                    </div>
+                </div>
+
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">7</span>
+                        <span class="q-text">The library is <span class="q-blank"></span> the bank and the post
+                            office.</span>
+                    </div>
+                    <div class="q-options">
+                        <span class="q-option"><span class="q-letter">a</span> among</span>
+                        <span class="q-option"><span class="q-letter">b</span> between</span>
+                        <span class="q-option"><span class="q-letter">c</span> next</span>
+                        <span class="q-option"><span class="q-letter">d</span> across</span>
+                    </div>
+                </div>
+
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">8</span>
+                        <span class="q-text">A person whose job is to repair cars is called a <span
+                                class="q-blank"></span>.</span>
+                    </div>
+                    <div class="q-options">
+                        <span class="q-option"><span class="q-letter">a</span> mechanic</span>
+                        <span class="q-option"><span class="q-letter">b</span> carpenter</span>
+                        <span class="q-option"><span class="q-letter">c</span> plumber</span>
+                        <span class="q-option"><span class="q-letter">d</span> tailor</span>
+                    </div>
+                </div>
+
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">9</span>
+                        <span class="q-text">The Pyramids <span class="q-blank"></span> by thousands of tourists every
+                            year.</span>
+                    </div>
+                    <div class="q-options">
+                        <span class="q-option"><span class="q-letter">a</span> visit</span>
+                        <span class="q-option"><span class="q-letter">b</span> are visiting</span>
+                        <span class="q-option"><span class="q-letter">c</span> are visited</span>
+                        <span class="q-option"><span class="q-letter">d</span> visited</span>
+                    </div>
+                </div>
+
+                <div class="q-card">
+                    <div class="q-stem">
+                        <span class="q-num">10</span>
+                        <span class="q-text">If you do not revise your vocabulary, you <span class="q-blank"></span>
+                            forget most of it.</span>
+                    </div>
+                    <div class="q-options">
+                        <span class="q-option"><span class="q-letter">a</span> would</span>
+                        <span class="q-option"><span class="q-letter">b</span> will</span>
+                        <span class="q-option"><span class="q-letter">c</span> could have</span>
+                        <span class="q-option"><span class="q-letter">d</span> are</span>
+                    </div>
+                </div>
+
+                <details class="answers">
+                    <summary data-en="Part one answers" data-ar="إجابات الجزء الأول">Part one answers</summary>
+                    <ul class="ans-list">
+                        <li>
+                            <span class="ans-en"><strong>1.</strong> <strong>brushes</strong> — My brother usually brushes his teeth
+                                before he goes to bed.</span>
+                            <span class="ans-note">المضارع البسيط مع usually، والفاعل مفرد غائب فنضيف s.</span>
+                        </li>
+                        <li>
+                            <span class="ans-en"><strong>2.</strong> <strong>by</strong> — We have to hand in our science project by
+                                Friday morning.</span>
+                            <span class="ans-note">by مع آخر موعد، وuntil لا تصلح لأنها تعني الاستمرار حتى الوقت.</span>
+                        </li>
+                        <li>
+                            <span class="ans-en"><strong>3.</strong> <strong>has lived</strong> — My grandmother has lived in a small
+                                village near Mansoura since 2010.</span>
+                            <span class="ans-note">المضارع التام مع since.</span>
+                        </li>
+                        <li>
+                            <span class="ans-en"><strong>4.</strong> <strong>better</strong> — This soup tastes better than the one we had
+                                yesterday.</span>
+                            <span class="ans-note">المقارنة بين شيئين: better than.</span>
+                        </li>
+                        <li>
+                            <span class="ans-en"><strong>5.</strong> <strong>lie</strong> — If you feel dizzy, you should lie down and rest
+                                for a while.</span>
+                            <span class="ans-note">lie down بمعنى يستلقي، و lay تحتاج مفعولًا.</span>
+                        </li>
+                        <li>
+                            <span class="ans-en"><strong>6.</strong> <strong>although</strong> — Our team won the match, although we did
+                                not play very well.</span>
+                            <span class="ans-note">التناقض يحتاج although، و not لأن because تعطي سببًا.</span>
+                        </li>
+                        <li>
+                            <span class="ans-en"><strong>7.</strong> <strong>between</strong> — The library is between the bank and the
+                                post office.</span>
+                            <span class="ans-note">between مع شيئين، و among مع أكثر من اثنين.</span>
+                        </li>
+                        <li>
+                            <span class="ans-en"><strong>8.</strong> <strong>mechanic</strong> — A person whose job is to repair cars is
+                                called a mechanic.</span>
+                            <span class="ans-note">mechanic يصلح السيارات، carpenter يصلح الخشب.</span>
+                        </li>
+                        <li>
+                            <span class="ans-en"><strong>9.</strong> <strong>are visited</strong> — The Pyramids are visited by thousands
+                                of tourists every year.</span>
+                            <span class="ans-note">المبني للمجهول في المضارع: are visited.</span>
+                        </li>
+                        <li>
+                            <span class="ans-en"><strong>10.</strong> <strong>will</strong> — If you do not revise your vocabulary, you
+                                will forget most of it.</span>
+                            <span class="ans-note">الشرط الأول: مضارع بعد if، و will في جواب الشرط.</span>
+                        </li>
+                    </ul>
+                </details>
+            </section>
+
+            <!-- ================= Part 2 ================= -->
+            <section class="sheet-part">
+                <h2>
+                    <span data-en="Part two: Complete the texts" data-ar="ثانيًا: أكمل النصوص">Part two: Complete the
+                        texts</span>
+                </h2>
+                <p class="part-note"
+                    data-en="Each text has a word box with five words and four numbered gaps. One word is extra. Use each word once."
+                    data-ar="كل نص أمامه صندوق فيه خمس كلمات وأربع فراغات مرقمة. كلمة واحدة زائدة. استخدم كل كلمة مرة واحدة.">
+                    Each text has a word box with five words and four numbered gaps. One word is extra. Use each word
+                    once.
+                </p>
+
+                <!-- Text 1 -->
+                <div class="q-card" data-answers="breakfast|exercise|water|sleep">
+                    <div class="word-box">
+                        <span class="word-box-title">Word box</span>
+                        <div class="word-chips">
+                            <button type="button" class="word-chip" data-word="water">water</button>
+                            <button type="button" class="word-chip" data-word="sleep">sleep</button>
+                            <button type="button" class="word-chip" data-word="sweets">sweets</button>
+                            <button type="button" class="word-chip" data-word="breakfast">breakfast</button>
+                            <button type="button" class="word-chip" data-word="exercise">exercise</button>
+                        </div>
+                    </div>
+                    <p class="passage">
+                        Good habits keep us healthy. I always eat a light <span class="gap" data-gap="1">[1]</span> before school,
+                        because my body needs energy in the morning. After classes I <span class="gap" data-gap="2">[2]</span> for
+                        half an hour with my friends in the playground. In the evening I drink a lot of <span class="gap" data-gap="3">[3]</span> instead of fizzy drinks. Finally, I go to bed early so that I can
+                        <span class="gap" data-gap="4">[4]</span> for eight hours.
+                    </p>
+                    <div class="wc-actions">
+                        <button type="button" class="btn btn-outline btn-sm wc-clear" data-en="Clear"
+                            data-ar="مسح">Clear</button>
+                        <button type="button" class="btn btn-primary btn-sm wc-check" data-en="Check answer"
+                            data-ar="تحقق من الإجابة">Check answer</button>
+                        <button type="button" class="btn btn-outline btn-sm wc-show" data-en="Show answer"
+                            data-ar="إظهار الإجابة">Show answer</button>
+                    </div>
+                    <p class="wc-feedback" role="status" aria-live="polite"></p>
+                    <details class="answers">
+                        <summary data-en="Answers" data-ar="الإجابات">Answers</summary>
+                        <ul>
+                            <li><span class="ans-en">[1] breakfast</span><span class="ans-note">وجبة الصباح قبل
+                                    المدرسة.</span></li>
+                            <li><span class="ans-en">[2] exercise</span><span class="ans-note">فعل يحتاج إلى وقت
+                                    ومكان: أتمرن.</span></li>
+                            <li><span class="ans-en">[3] water</span><span class="ans-note">نشربها بدل المشروبات
+                                    الغازية.</span></li>
+                            <li><span class="ans-en">[4] sleep</span><span class="ans-note">ثماني ساعات من
+                                    النوم.</span></li>
+                        </ul>
+                    </details>
+                </div>
+
+                <!-- Text 2 -->
+                <div class="q-card" data-answers="bell|timetable|library|homework">
+                    <div class="word-box">
+                        <span class="word-box-title">Word box</span>
+                        <div class="word-chips">
+                            <button type="button" class="word-chip" data-word="homework">homework</button>
+                            <button type="button" class="word-chip" data-word="uniform">uniform</button>
+                            <button type="button" class="word-chip" data-word="bell">bell</button>
+                            <button type="button" class="word-chip" data-word="library">library</button>
+                            <button type="button" class="word-chip" data-word="timetable">timetable</button>
+                        </div>
+                    </div>
+                    <p class="passage">
+                        Our school day starts at eight o'clock. The first <span class="gap" data-gap="1">[1]</span> rings and we all
+                        go to our classrooms. I check my <span class="gap" data-gap="2">[2]</span> to see which lesson comes next. On
+                        Sunday we usually go to the <span class="gap" data-gap="3">[3]</span> to borrow books for our projects. After
+                        school I do my <span class="gap" data-gap="4">[4]</span> before I watch television.
+                    </p>
+                    <div class="wc-actions">
+                        <button type="button" class="btn btn-outline btn-sm wc-clear" data-en="Clear"
+                            data-ar="مسح">Clear</button>
+                        <button type="button" class="btn btn-primary btn-sm wc-check" data-en="Check answer"
+                            data-ar="تحقق من الإجابة">Check answer</button>
+                        <button type="button" class="btn btn-outline btn-sm wc-show" data-en="Show answer"
+                            data-ar="إظهار الإجابة">Show answer</button>
+                    </div>
+                    <p class="wc-feedback" role="status" aria-live="polite"></p>
+                    <details class="answers">
+                        <summary data-en="Answers" data-ar="الإجابات">Answers</summary>
+                        <ul>
+                            <li><span class="ans-en">[1] bell</span><span class="ans-note">الجرس الذي يرن في بداية
+                                    اليوم.</span></li>
+                            <li><span class="ans-en">[2] timetable</span><span class="ans-note">جدول الحصص الذي يحدد
+                                    الدرس القادم.</span></li>
+                            <li><span class="ans-en">[3] library</span><span class="ans-note">المكان الذي نستعير منه
+                                    الكتب.</span></li>
+                            <li><span class="ans-en">[4] homework</span><span class="ans-note">الواجب بعد
+                                    المدرسة.</span></li>
+                        </ul>
+                    </details>
+                </div>
+
+                <!-- Text 3 -->
+                <div class="q-card" data-answers="visit|kitchen|cousin|grandparents">
+                    <div class="word-box">
+                        <span class="word-box-title">Word box</span>
+                        <div class="word-chips">
+                            <button type="button" class="word-chip" data-word="garden">garden</button>
+                            <button type="button" class="word-chip" data-word="grandparents">grandparents</button>
+                            <button type="button" class="word-chip" data-word="visit">visit</button>
+                            <button type="button" class="word-chip" data-word="cousin">cousin</button>
+                            <button type="button" class="word-chip" data-word="kitchen">kitchen</button>
+                        </div>
+                    </div>
+                    <p class="passage">
+                        Every Friday my family and I <span class="gap" data-gap="1">[1]</span> my grandparents in the village. My
+                        grandmother cooks in the <span class="gap" data-gap="2">[2]</span> while my father helps my grandfather
+                        outside. My <span class="gap" data-gap="3">[3]</span> Ahmed is the same age as me, so we play football
+                        together. I love listening to my <span class="gap" data-gap="4">[4]</span> when they tell us stories about
+                        the past.
+                    </p>
+                    <div class="wc-actions">
+                        <button type="button" class="btn btn-outline btn-sm wc-clear" data-en="Clear"
+                            data-ar="مسح">Clear</button>
+                        <button type="button" class="btn btn-primary btn-sm wc-check" data-en="Check answer"
+                            data-ar="تحقق من الإجابة">Check answer</button>
+                        <button type="button" class="btn btn-outline btn-sm wc-show" data-en="Show answer"
+                            data-ar="إظهار الإجابة">Show answer</button>
+                    </div>
+                    <p class="wc-feedback" role="status" aria-live="polite"></p>
+                    <details class="answers">
+                        <summary data-en="Answers" data-ar="الإجابات">Answers</summary>
+                        <ul>
+                            <li><span class="ans-en">[1] visit</span><span class="ans-note">فعل الزيارة كل
+                                    جمعة.</span></li>
+                            <li><span class="ans-en">[2] kitchen</span><span class="ans-note">المكان الذي تطبخ
+                                    فيه.</span></li>
+                            <li><span class="ans-en">[3] cousin</span><span class="ans-note">ابن العم أو الخال في نفس
+                                    السن.</span></li>
+                            <li><span class="ans-en">[4] grandparents</span><span class="ans-note">هم الذين يحكون
+                                    القصص.</span></li>
+                        </ul>
+                    </details>
+                </div>
+
+                <!-- Text 4 -->
+                <div class="q-card" data-answers="collect|guitar|drawing|chess">
+                    <div class="word-box">
+                        <span class="word-box-title">Word box</span>
+                        <div class="word-chips">
+                            <button type="button" class="word-chip" data-word="chess">chess</button>
+                            <button type="button" class="word-chip" data-word="drawing">drawing</button>
+                            <button type="button" class="word-chip" data-word="stamps">stamps</button>
+                            <button type="button" class="word-chip" data-word="collect">collect</button>
+                            <button type="button" class="word-chip" data-word="guitar">guitar</button>
+                        </div>
+                    </div>
+                    <p class="passage">
+                        In my free time I like to <span class="gap" data-gap="1">[1]</span> old coins from different countries. My
+                        sister prefers music, so she is learning to play the <span class="gap" data-gap="2">[2]</span>. My best
+                        friend is very good at <span class="gap" data-gap="3">[3]</span> cartoons, and he often draws them in class.
+                        On rainy days we play <span class="gap" data-gap="4">[4]</span> together and try to beat my father.
+                    </p>
+                    <div class="wc-actions">
+                        <button type="button" class="btn btn-outline btn-sm wc-clear" data-en="Clear"
+                            data-ar="مسح">Clear</button>
+                        <button type="button" class="btn btn-primary btn-sm wc-check" data-en="Check answer"
+                            data-ar="تحقق من الإجابة">Check answer</button>
+                        <button type="button" class="btn btn-outline btn-sm wc-show" data-en="Show answer"
+                            data-ar="إظهار الإجابة">Show answer</button>
+                    </div>
+                    <p class="wc-feedback" role="status" aria-live="polite"></p>
+                    <details class="answers">
+                        <summary data-en="Answers" data-ar="الإجابات">Answers</summary>
+                        <ul>
+                            <li><span class="ans-en">[1] collect</span><span class="ans-note">نجمع العملات
+                                    القديمة.</span></li>
+                            <li><span class="ans-en">[2] guitar</span><span class="ans-note">آلة موسيقية تحتاج
+                                    العزف.</span></li>
+                            <li><span class="ans-en">[3] drawing</span><span class="ans-note">بعد good at يأتي
+                                    مصدر.</span></li>
+                            <li><span class="ans-en">[4] chess</span><span class="ans-note">لعبة نلعبها مع
+                                    والدي.</span></li>
+                        </ul>
+                    </details>
+                </div>
+
+                <!-- Text 5 -->
+                <div class="q-card" data-answers="picnic|camera|beach|tickets">
+                    <div class="word-box">
+                        <span class="word-box-title">Word box</span>
+                        <div class="word-chips">
+                            <button type="button" class="word-chip" data-word="tickets">tickets</button>
+                            <button type="button" class="word-chip" data-word="umbrella">umbrella</button>
+                            <button type="button" class="word-chip" data-word="camera">camera</button>
+                            <button type="button" class="word-chip" data-word="picnic">picnic</button>
+                            <button type="button" class="word-chip" data-word="beach">beach</button>
+                        </div>
+                    </div>
+                    <p class="passage">
+                        Last weekend we went on a <span class="gap" data-gap="1">[1]</span> to the park near the river. My mother
+                        packed sandwiches and fruit, and my father took his <span class="gap" data-gap="2">[2]</span> to photograph
+                        the birds. In the afternoon we decided to go to the <span class="gap" data-gap="3">[3]</span> and swim for an
+                        hour. My sister bought <span class="gap" data-gap="4">[4]</span> for the new film, so we finished the day at
+                        the cinema.
+                    </p>
+                    <div class="wc-actions">
+                        <button type="button" class="btn btn-outline btn-sm wc-clear" data-en="Clear"
+                            data-ar="مسح">Clear</button>
+                        <button type="button" class="btn btn-primary btn-sm wc-check" data-en="Check answer"
+                            data-ar="تحقق من الإجابة">Check answer</button>
+                        <button type="button" class="btn btn-outline btn-sm wc-show" data-en="Show answer"
+                            data-ar="إظهار الإجابة">Show answer</button>
+                    </div>
+                    <p class="wc-feedback" role="status" aria-live="polite"></p>
+                    <details class="answers">
+                        <summary data-en="Answers" data-ar="الإجابات">Answers</summary>
+                        <ul>
+                            <li><span class="ans-en">[1] picnic</span><span class="ans-note">رحلة قصيرة مع أكل في
+                                    الهواء الطلق.</span></li>
+                            <li><span class="ans-en">[2] camera</span><span class="ans-note">آلة التصوير التي
+                                    تصور.</span></li>
+                            <li><span class="ans-en">[3] beach</span><span class="ans-note">مكان نسبح
+                                    فيه.</span></li>
+                            <li><span class="ans-en">[4] tickets</span><span class="ans-note">تذاكر الفيلم.</span></li>
+                        </ul>
+                    </details>
+                </div>
+            </section>
+
+            <p class="sheet-foot">
+                <span data-en="Good luck." data-ar="بالتوفيق.">Good luck.</span>
+            </p>
+
+        </div>
+    </main>
+
+    <script>
+        /* Word box questions: tap a word and it lands in the next empty gap, in
+           order. A used word is struck out; tapping a filled gap gives it back.
+           Check names only the gap numbers that are wrong, never the answers. */
+        (function () {
+            var isAr = function () { return (document.documentElement.getAttribute('lang') || 'ar') === 'ar'; };
+            var say = function (en, ar) { return isAr() ? ar : en; };
+
+            document.querySelectorAll('.q-card[data-answers]').forEach(function (card) {
+                var answers = (card.dataset.answers || '').split('|').map(function (w) { return w.trim(); });
+                var chips = Array.prototype.slice.call(card.querySelectorAll('.word-chip'));
+                var gaps = Array.prototype.slice.call(card.querySelectorAll('.gap'));
+                var feedback = card.querySelector('.wc-feedback');
+                var checkBtn = card.querySelector('.wc-check');
+                var locked = false;
+                var filled = new Array(gaps.length).fill(null);
+
+                function paintGaps() {
+                    gaps.forEach(function (gap, i) {
+                        gap.classList.toggle('is-filled', !!filled[i]);
+                        gap.classList.remove('is-ok', 'is-bad');
+                        var inp = gap.querySelector('.gap-input');
+                        if (!inp) {
+                            gap.innerHTML = '<span class="gap-num">[' + (i + 1) + ']</span>' +
+                                '<input class="gap-input" type="text" dir="ltr" autocomplete="off" spellcheck="false"' +
+                                ' aria-label="' + (isAr() ? 'الفراغ ' + (i + 1) : 'Gap ' + (i + 1)) + '">';
+                            inp = gap.querySelector('.gap-input');
+                            inp.addEventListener('input', function () {
+                                filled[i] = inp.value.trim() || null;
+                                gap.classList.toggle('is-filled', !!filled[i]);
+                                setFeedback('', null);
+                                paintChips();
+                            });
+                            inp.addEventListener('keydown', function (e) {
+                                if (e.key !== 'Enter') return;
+                                e.preventDefault();
+                                var next = gaps[i + 1] && gaps[i + 1].querySelector('.gap-input');
+                                if (next) next.focus();
+                            });
+                        }
+                        if (inp.value !== (filled[i] || '')) inp.value = filled[i] || '';
+                        inp.disabled = locked;
+                    });
+                }
+
+                function paintChips() {
+                    chips.forEach(function (chip) {
+                        var used = filled.indexOf(chip.dataset.word) !== -1;
+                        chip.classList.toggle('is-used', used);
+                        chip.disabled = used || locked;
+                    });
+                }
+
+                function render() { paintGaps(); paintChips(); }
+
+                function setFeedback(text, kind) {
+                    if (!feedback) return;
+                    feedback.textContent = text || '';
+                    feedback.classList.remove('ok', 'bad');
+                    if (kind) feedback.classList.add(kind);
+                }
+
+                chips.forEach(function (chip) {
+                    chip.addEventListener('click', function () {
+                        if (locked || chip.disabled) return;
+                        var slot = filled.indexOf(null);
+                        if (slot === -1) {
+                            setFeedback(say('All four gaps are full. Clear to start again.',
+                                'الفراغات الأربعة اتملت. اضغط مسح للبدء من جديد.'), 'bad');
+                            return;
+                        }
+                        filled[slot] = chip.dataset.word;
+                        setFeedback('', null);
+                        render();
+                    });
+                });
+
+
+
+                if (checkBtn) {
+                    checkBtn.addEventListener('click', function () {
+                        if (filled.indexOf(null) !== -1) {
+                            var missing = filled.map(function (v, i) { return v ? null : (i + 1); }).filter(Boolean);
+                            setFeedback(say('Fill every gap first. Still empty: ' + missing.join(', ') + '.',
+                                'املا الفراغات الأول. فاضل: ' + missing.join('، ') + '.'), 'bad');
+                            return;
+                        }
+                        var wrong = [];
+                        gaps.forEach(function (gap, i) {
+                            var ok = String(filled[i]).toLowerCase() === String(answers[i]).toLowerCase();
+                            gap.classList.add(ok ? 'is-ok' : 'is-bad');
+                            if (!ok) wrong.push(i + 1);
+                        });
+                        if (!wrong.length) {
+                            setFeedback(say('All correct. Well done!', 'كل الإجابات صح. برافو!'), 'ok');
+                        } else {
+                            setFeedback(say('Wrong in gap ' + wrong.join(', ') + '. Try again.',
+                                'فيه غلط في الفراغ: ' + wrong.join('، ') + '. جرّب تاني.'), 'bad');
+                        }
+                    });
+                }
+
+                var showBtn = card.querySelector('.wc-show');
+                if (showBtn) {
+                    showBtn.addEventListener('click', function () {
+                        locked = true;
+                        answers.forEach(function (word, i) { if (i < filled.length) filled[i] = word; });
+                        render();
+                        gaps.forEach(function (gap) { gap.classList.remove('is-bad'); gap.classList.add('is-ok'); });
+                        setFeedback(say('These are the correct answers.', 'دي الإجابات الصحيحة.'), 'ok');
+                    });
+                }
+
+                var clearBtn = card.querySelector('.wc-clear');
+                if (clearBtn) {
+                    clearBtn.addEventListener('click', function () {
+                        locked = false;
+                        filled = new Array(gaps.length).fill(null);
+                        gaps.forEach(function (gap) { gap.classList.remove('is-ok', 'is-bad'); });
+                        render();
+                        setFeedback('', null);
+                    });
+                }
+
+                render();
+            });
+        })();
+
+        // Printing should carry the answers with the sheet, so open them all first.
+        window.addEventListener('beforeprint', function () {
+            document.querySelectorAll('details.answers').forEach(function (d) { d.dataset.wasOpen = d.open ? '1' : ''; d.open = true; });
+        });
+        window.addEventListener('afterprint', function () {
+            document.querySelectorAll('details.answers').forEach(function (d) { d.open = d.dataset.wasOpen === '1'; });
+        });
+    </script>
+</body>
+
+</html>

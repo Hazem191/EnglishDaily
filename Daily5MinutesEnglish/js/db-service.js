@@ -804,14 +804,18 @@ const TYPE_LABELS = {
         'grammar': 'Grammar',
         'sentence-ordering': 'Sentence order',
         'multiple-choice': 'Multiple choice',
-        'error-correction': 'Error correction'
+        'error-correction': 'Error correction',
+        'word-box': 'Complete the text',
+        'rewrite': 'Rewrite'
     },
     ar: {
         'vocabulary': 'مفردات',
         'grammar': 'قواعد',
         'sentence-ordering': 'ترتيب الجملة',
         'multiple-choice': 'اختيار من متعدد',
-        'error-correction': 'تصحيح الخطأ'
+        'error-correction': 'تصحيح الخطأ',
+        'word-box': 'أكمل النص',
+        'rewrite': 'إعادة صياغة'
     }
 };
 
@@ -865,6 +869,28 @@ window.gradeLabel = (id) => {
     if (!g) return '';
     const isAr = (window.currentLang ? window.currentLang() : window.ui?.lang) === 'ar';
     return isAr ? (g.nameAr || g.nameEn || '') : (g.nameEn || g.nameAr || '');
+};
+
+/* ── Exam kinds ──
+ * She publishes either the ordinary daily paper or a final. The kind is part
+ * of the published exam, so the student sees it before starting, the result
+ * keeps it, and the certificate is drawn in the matching register. */
+window.EXAM_KINDS = {
+    daily: { ar: 'امتحان يومي', en: 'Daily exam' },
+    final: { ar: 'امتحان فاينل', en: 'Final exam' }
+};
+
+window.examKindLabel = (kind) => {
+    const k = window.EXAM_KINDS[kind] || window.EXAM_KINDS.daily;
+    const isAr = (window.currentLang ? window.currentLang() : window.ui?.lang) === 'ar';
+    return isAr ? k.ar : k.en;
+};
+
+/* Today's kind for a grade. Anything published before kinds existed is daily. */
+window.examKindFor = (gradeId) => {
+    const today = getTodayString();
+    const exam = gradeId ? DB.get()?.config?.exams?.[gradeId] : null;
+    return (exam && exam.date === today && exam.kind === 'final') ? 'final' : 'daily';
 };
 
 window.gradeOptions = (selectedId, { allLabel } = {}) => {
@@ -1011,15 +1037,76 @@ window.displayName = (user, lang) => {
     return code.startsWith('ar') ? (ar || en) : (en || ar);
 };
 
+// A photo is either the base64 she saved from her settings or a file shipped
+// with the site (the default avatar below).
+window.isPhotoValue = (v) => typeof v === 'string' && (v.startsWith('data:image/') || /^(img\/|\/)/.test(v));
+
 window.avatarHTML = (user, size) => {
     const u = user || {};
     const px = Number(size) || 36;
     const name = window.displayName(u);
-    if (typeof u.photo === 'string' && u.photo.startsWith('data:image/')) {
+    if (window.isPhotoValue(u.photo)) {
         return `<img class="avatar-circle avatar-photo" src="${u.photo}" alt="" width="${px}" height="${px}"
             style="width:${px}px;height:${px};object-fit:cover;">`;
     }
     return `<div class="avatar-circle" style="width:${px}px;height:${px};font-size:${Math.round(px * 0.36)}px;">${escapeHTML(window.getInitials(name))}</div>`;
+};
+
+/* The teacher's own name and photo, as her students see them. Read from her
+   admin record, so anything she changes in her settings shows up for students
+   with no second place to keep in sync. Until she sets her own, the site's
+   shipped default stands in, so the student never sees an empty slot. */
+window.TEACHER_DEFAULT = {
+    nameAr: 'اسم المعلمة',
+    nameEn: 'Your teacher',
+    photo: 'img/teacher-avatar.jpg'
+};
+
+window.getTeacherBrand = () => {
+    const admins = Object.values((typeof DB !== 'undefined' && DB.get()?.users?.admins) || {});
+    const hasPhoto = (a) => a && window.isPhotoValue(a.photo);
+    const pick = admins.find(hasPhoto)
+        || admins.find((a) => a && (a.nameAr || a.nameEn || a.name))
+        || null;
+    const D = window.TEACHER_DEFAULT;
+    const ar = pick ? String(pick.nameAr || '').trim() : '';
+    const en = pick ? String(pick.nameEn || pick.name || '').trim() : '';
+    const isAr = String(document.documentElement.getAttribute('lang') || 'ar').toLowerCase().startsWith('ar');
+    // Each language falls back on its own, so an Arabic screen never shows a
+    // half-filled record's English name in place of her Arabic one.
+    const name = isAr ? (ar || D.nameAr || en) : (en || D.nameEn || ar);
+    const photo = hasPhoto(pick) ? pick.photo : '';
+    return {
+        name,
+        photo: photo || D.photo,
+        fromSettings: !!(ar && photo)
+    };
+};
+
+/* Her name as it belongs on an English certificate: the Latin form of her
+   record, without the honorific, and never the Arabic one. */
+window.getTeacherNameEn = () => {
+    const admins = Object.values((typeof DB !== 'undefined' && DB.get()?.users?.admins) || {});
+    const hasPhoto = (a) => a && window.isPhotoValue(a.photo);
+    const pick = admins.find(hasPhoto)
+        || admins.find((a) => a && (a.nameAr || a.nameEn || a.name))
+        || null;
+    const raw = pick ? String(pick.nameEn || pick.name || '').trim() : '';
+    const cleaned = raw.replace(/^(ms|mrs|mr|miss|dr)\.?\s+/i, '').trim();
+    return cleaned || window.TEACHER_DEFAULT.nameEn;
+};
+
+window.teacherBrandHTML = (size, opts) => {
+    const b = window.getTeacherBrand();
+    if (!b) return '';
+    const px = Number(size) || 32;
+    const withLabel = !opts || opts.label !== false;
+    const isAr = (document.documentElement.getAttribute('lang') || 'ar') === 'ar';
+    const who = isAr ? 'معلمتك' : 'Your teacher';
+    return `<div class="teacher-chip">
+        ${window.avatarHTML({ nameAr: b.name, nameEn: b.name, photo: b.photo || undefined }, px)}
+        ${withLabel ? `<span class="teacher-chip-text"><span class="teacher-chip-label">${who}</span><span class="teacher-chip-name">${escapeHTML(b.name)}</span></span>` : ''}
+    </div>`;
 };
 
 // Square crop, 256x256, JPEG. Anything still over 100 KB after compression is
@@ -1217,20 +1304,22 @@ function _seededShuffle(array, seed) {
     return copy;
 }
 
-window.setDailyExam = async (ids, gradeId, durationMinutes) => {
+window.setDailyExam = async (ids, gradeId, durationMinutes, kind) => {
     const d = DB.get();
     d.config = d.config || {};
     const gid = gradeId || (window.getGrades()[0] || {}).id || 'g1';
     const mins = Number(durationMinutes) || window.examDurationMinutes(gid) || 5;
+    const examKind = kind === 'final' ? 'final' : 'daily';
     d.config.exams = d.config.exams || {};
     // Each grade keeps its own paper for the day; publishing one grade's exam
     // never touches another grade's.
-    d.config.exams[gid] = { date: getTodayString(), questionIds: [...ids], durationMinutes: mins };
+    d.config.exams[gid] = { date: getTodayString(), questionIds: [...ids], durationMinutes: mins, kind: examKind };
     // Kept in step for older readers of the single-exam fields.
     d.config.currentExamDate = getTodayString();
     d.config.currentExamQuestions = [...ids];
     d.config.currentExamDurationMinutes = mins;
     d.config.currentExamGrade = gid;
+    d.config.currentExamKind = examKind;
     await DB.save(d);
     const label = window.gradeLabel(gid);
     showToast(window.tt(
@@ -1251,7 +1340,7 @@ window.setQuizSize = async (n) => {
 window.setExamDuration = async (minutes, gradeId) => {
     const d = DB.get();
     d.config = d.config || {};
-    const m = Math.min(180, Math.max(1, parseInt(minutes) || 5));
+    const m = Math.min(10080, Math.max(1, parseInt(minutes) || 5));
     d.config.examDurationMinutes = m;
     const today = window.getTodayString();
     if (gradeId && d.config.exams?.[gradeId]?.date === today) {
@@ -1275,7 +1364,7 @@ window.examDurationMinutes = (gradeId) => {
     const base = Number.isFinite(forGrade) && forGrade > 0 ? forGrade
         : (Number.isFinite(forToday) && forToday > 0 ? forToday : Number(cfg.examDurationMinutes));
     const mins = Number.isFinite(base) && base > 0 ? base : 5;
-    return Math.min(180, Math.max(1, Math.round(mins)));
+    return Math.min(10080, Math.max(1, Math.round(mins)));
 };
 
 /* Grade on a saved result: the exam it was sat under. Moving a student up a

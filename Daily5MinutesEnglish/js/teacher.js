@@ -399,8 +399,45 @@ function setupQuestionForm() {
 
     if (typeSelect && optionsSection) {
         const toggleOptions = () => {
+            const t = typeSelect.value;
             const needsOptions = ['vocabulary', 'grammar', 'multiple-choice', 'sentence-ordering', 'error-correction'];
-            optionsSection.classList.toggle('hidden', !needsOptions.includes(typeSelect.value));
+            optionsSection.classList.toggle('hidden', !needsOptions.includes(t));
+            // The two new types bring their own fields.
+            document.getElementById('wb-fields')?.classList.toggle('hidden', t !== 'word-box');
+            document.getElementById('rw-fields')?.classList.toggle('hidden', t !== 'rewrite');
+            // A complete-the-text question takes its answers in the gap row, so
+            // the single Key/Answer box is hidden and stops blocking the submit.
+            const answerCol = document.getElementById('q-answer-col');
+            if (answerCol) answerCol.classList.toggle('hidden', t === 'word-box');
+            const correctInput = document.getElementById('q-correct');
+            if (correctInput) correctInput.required = t !== 'word-box';
+            const bodyInput = document.getElementById('q-text');
+            if (bodyInput) bodyInput.required = t !== 'word-box';
+
+            /* The same form makes a multiple-choice, a complete-the-text and a
+               rewrite question, so the two shared boxes say what they mean for
+               the chosen type instead of always reading "Question Body" and
+               "Key/Answer". */
+            const isAr = window.ui?.lang === 'ar';
+            const bodyLabel = bodyInput ? bodyInput.previousElementSibling : null;
+            if (bodyLabel && bodyLabel.classList.contains('form-label')) {
+                bodyLabel.textContent = t === 'rewrite'
+                    ? (isAr ? 'الجملة الأصلية' : 'The original sentence')
+                    : (isAr ? 'نص السؤال' : 'Question Body');
+            }
+            if (answerCol) {
+                const lbl = answerCol.querySelector('.form-label');
+                if (lbl) {
+                    lbl.textContent = t === 'rewrite'
+                        ? (isAr ? 'الإجابة الكاملة' : 'The full answer')
+                        : (isAr ? 'الإجابة المفتاحية' : 'Key/Answer');
+                }
+            }
+            if (bodyInput) {
+                bodyInput.placeholder = t === 'rewrite'
+                    ? 'Ali plays football every Friday.'
+                    : (isAr ? 'اكتب السؤال هنا' : 'Type the question here');
+            }
         };
         typeSelect.addEventListener('change', toggleOptions);
         toggleOptions();
@@ -442,11 +479,100 @@ async function saveQuestion() {
     const text = document.getElementById('q-text')?.value.trim();
     const type = document.getElementById('q-type')?.value;
     const correctAnswer = document.getElementById('q-correct')?.value.trim();
+    const gradeId = document.getElementById('q-grade')?.value || '';
     const errorEl = document.getElementById('form-error');
 
     if (errorEl) errorEl.textContent = '';
-    if (!text || !type || !correctAnswer) {
+    if (type !== 'word-box' && (!text || !type || !correctAnswer)) {
         if (errorEl) errorEl.textContent = 'Please fill in all required fields.';
+        return;
+    }
+    if (!gradeId) {
+        if (errorEl) errorEl.textContent = tt('Choose the grade for this question.', 'اختار الصف بتاع السؤال.');
+        return;
+    }
+
+    // Complete-the-text and rewrite carry their own material instead of options.
+    if (type === 'word-box') {
+        const passage = document.getElementById('q-passage')?.value.trim() || '';
+        const words = (document.getElementById('q-words')?.value || '').split(',').map(w => w.trim()).filter(Boolean);
+        const gapAnswers = (document.getElementById('q-gap-answers')?.value || '').split(',').map(w => w.trim()).filter(Boolean);
+        if (!gradeId) return;
+        if (!passage || !/\[1\]/.test(passage) || !/\[4\]/.test(passage)) {
+            if (errorEl) errorEl.textContent = tt('Write the text and mark the four gaps [1] to [4].', 'اكتب النص وحط الفراغات [1] لحد [4].');
+            return;
+        }
+        if (words.length < 5) {
+            if (errorEl) errorEl.textContent = tt('The word box needs five words.', 'صندوق الكلمات لازم خمس كلمات.');
+            return;
+        }
+        if (gapAnswers.length !== 4) {
+            if (errorEl) errorEl.textContent = tt('Write the four answers, in order.', 'اكتب الإجابات الأربعة بالترتيب.');
+            return;
+        }
+        const missing = gapAnswers.filter(w => !words.includes(w));
+        if (missing.length) {
+            if (errorEl) errorEl.textContent = tt('Every answer must be one of the word box words.', 'كل إجابة لازم تكون من كلمات الصندوق.');
+            return;
+        }
+        const submitBtn0 = document.getElementById('btn-add-question');
+        if (submitBtn0) { submitBtn0.disabled = true; submitBtn0.textContent = 'Saving...'; }
+        try {
+            await rtdb.ref('questions').push({
+                questionText: passage,
+                type: 'word-box',
+                words,
+                answers: gapAnswers,
+                // One string for marking and review, in gap order.
+                correctAnswer: gapAnswers.join('|'),
+                gradeId,
+                createdBy: currentTeacher?.id,
+                createdAt: Date.now()
+            });
+            const d0 = DB.get();
+            if (d0.config) { d0.config.currentExamDate = null; d0.config.currentExamQuestions = []; DB.save(d0); }
+            showToast(tt('Question added.', 'تمت إضافة السؤال.'), 'success');
+            document.getElementById('add-question-form').reset();
+            document.getElementById('q-type').dispatchEvent(new Event('change'));
+            if (errorEl) errorEl.textContent = '';
+        } catch (e) {
+            console.error('Save question error:', e);
+            showToast(tt('Could not save the question.', 'تعذّر حفظ السؤال.'), 'error');
+        }
+        if (submitBtn0) { submitBtn0.disabled = false; submitBtn0.textContent = 'Save question'; }
+        return;
+    }
+
+    if (type === 'rewrite') {
+        const rewriteWord = document.getElementById('q-rw-word')?.value.trim() || '';
+        if (!gradeId) return;
+        if (!rewriteWord) {
+            if (errorEl) errorEl.textContent = tt('Write the word the answer must use.', 'اكتب الكلمة اللي لازم تتحط في الإجابة.');
+            return;
+        }
+        const submitBtn1 = document.getElementById('btn-add-question');
+        if (submitBtn1) { submitBtn1.disabled = true; submitBtn1.textContent = 'Saving...'; }
+        try {
+            await rtdb.ref('questions').push({
+                questionText: text,
+                type: 'rewrite',
+                rewriteWord,
+                correctAnswer,
+                gradeId,
+                createdBy: currentTeacher?.id,
+                createdAt: Date.now()
+            });
+            const d1 = DB.get();
+            if (d1.config) { d1.config.currentExamDate = null; d1.config.currentExamQuestions = []; DB.save(d1); }
+            showToast(tt('Question added.', 'تمت إضافة السؤال.'), 'success');
+            document.getElementById('add-question-form').reset();
+            document.getElementById('q-type').dispatchEvent(new Event('change'));
+            if (errorEl) errorEl.textContent = '';
+        } catch (e) {
+            console.error('Save question error:', e);
+            showToast(tt('Could not save the question.', 'تعذّر حفظ السؤال.'), 'error');
+        }
+        if (submitBtn1) { submitBtn1.disabled = false; submitBtn1.textContent = 'Save question'; }
         return;
     }
 
@@ -473,6 +599,7 @@ async function saveQuestion() {
         await rtdb.ref('questions').push({
             questionText: text,
             type,
+            gradeId,
             options,
             correctAnswer,
             createdBy: currentTeacher?.id,
@@ -495,10 +622,155 @@ async function saveQuestion() {
 }
 
 /* ========================================
+   Deleting the whole bank, with a way back
+   ======================================== */
+let lastBankSnapshot = null;
+
+function bankSnapshot() {
+    let src = {};
+    try { src = DB.get()?.questions || {}; } catch (e) { src = {}; }
+    if (!Object.keys(src).length && Object.keys(bankQuestions).length) src = bankQuestions;
+    return JSON.parse(JSON.stringify(src));
+}
+
+window.downloadQuestionsBackup = function () {
+    const questions = bankSnapshot();
+    const count = Object.keys(questions).length;
+    const stamp = new Date().toISOString().slice(0, 10);
+    const payload = { exportedAt: new Date().toISOString(), count, questions };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'questions-backup-' + stamp + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    return count;
+};
+
+/* A dialog rather than a bare confirm(): it names the exact number that will
+   go, and it offers the backup file before anything is deleted. */
+window.askDeleteAllQuestions = function () {
+    const questions = bankSnapshot();
+    const count = Object.keys(questions).length;
+    if (!count) return showToast(tt('The bank is already empty.', 'بنك الأسئلة فاضي أصلاً.'), 'info');
+    const isAr = window.ui?.lang === 'ar';
+
+    const overlay = document.createElement('div');
+    overlay.className = 'confirm-overlay';
+    overlay.innerHTML = `
+        <div class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="delall-title">
+            <h3 id="delall-title">${isAr ? 'حذف كل الأسئلة' : 'Delete every question'}</h3>
+            <p>${isAr
+                ? `هيتحذف <strong>${count}</strong> سؤال من بنك الأسئلة. الامتحانات المنشورة مش هتتأثر، لكن الأسئلة نفسها مش هترجع إلا من نسخة محفوظة.`
+                : `All <strong>${count}</strong> questions will be removed from the bank. Published papers stay, but the questions themselves only come back from a saved copy.`}</p>
+            <label class="delall-check">
+                <input type="checkbox" id="delall-backup" checked>
+                <span>${isAr ? 'نزّل نسخة احتياطية (ملف JSON) الأول' : 'Download a backup file (JSON) first'}</span>
+            </label>
+            <div class="confirm-actions">
+                <button type="button" class="btn btn-outline" data-action="cancel">${isAr ? 'إلغاء' : 'Cancel'}</button>
+                <button type="button" class="btn btn-danger" data-action="confirm">${isAr ? `احذف الـ${count} سؤال` : `Delete all ${count}`}</button>
+            </div>
+        </div>`;
+    document.body.appendChild(overlay);
+
+    overlay.querySelector('[data-action="cancel"]').addEventListener('click', () => overlay.remove());
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+    overlay.querySelector('[data-action="confirm"]').addEventListener('click', async () => {
+        const wantsBackup = overlay.querySelector('#delall-backup')?.checked;
+        overlay.remove();
+        if (wantsBackup) {
+            window.downloadQuestionsBackup();
+            showToast(tt('Backup file downloaded.', 'النسخة الاحتياطية اتنزلت.'), 'success');
+        }
+        await deleteAllQuestions(questions);
+    });
+    overlay.querySelector('[data-action="cancel"]').focus();
+};
+
+async function deleteAllQuestions(previous) {
+    showLoading();
+    try {
+        const data = DB.get();
+        data.questions = {};
+        await DB.save(data);
+        bankQuestions = {};
+        lastBankSnapshot = previous;
+        hideLoading();
+        showToast(tt('All questions deleted. You can undo it below.', 'كل الأسئلة اتحذفت. تقدر ترجعها من تحت.'), 'success');
+        renderBankList();
+    } catch (e) {
+        hideLoading();
+        console.error('Delete all questions failed:', e);
+        showToast(tt('Could not delete the questions.', 'تعذّر حذف الأسئلة.'), 'error');
+    }
+}
+
+window.undoDeleteAllQuestions = async function () {
+    if (!lastBankSnapshot || !Object.keys(lastBankSnapshot).length) {
+        return showToast(tt('Nothing to undo.', 'مفيش حاجة ترجع.'), 'info');
+    }
+    showLoading();
+    const data = DB.get();
+    data.questions = lastBankSnapshot;
+    await DB.save(data);
+    lastBankSnapshot = null;
+    hideLoading();
+    showToast(tt('Questions restored.', 'الأسئلة رجعت.'), 'success');
+    renderBankList();
+};
+
+window.restoreDeletedQuestions = async function () {
+    let backup = null;
+    try { backup = DB.get()?.questionsBackup || null; } catch (e) { backup = null; }
+    const count = backup && backup.questions ? Object.keys(backup.questions).length : 0;
+    if (!count) return showToast(tt('No saved copy to restore.', 'مفيش نسخة محفوظة ترجع.'), 'info');
+    const isAr = window.ui?.lang === 'ar';
+    const when = backup.at ? new Date(backup.at).toLocaleString(isAr ? 'ar-EG' : 'en-GB') : '';
+    const ok = await showConfirmDialog({
+        title: isAr ? 'استرجاع الأسئلة المحذوفة' : 'Restore deleted questions',
+        message: isAr
+            ? `فيه نسخة محفوظة فيها ${count} سؤال (${when}). ترجعهم تاني؟`
+            : `A saved copy holds ${count} questions (${when}). Put them back?`,
+        confirmText: isAr ? 'رجّعهم' : 'Restore',
+        cancelText: isAr ? 'إلغاء' : 'Cancel',
+    });
+    if (!ok) return;
+    showLoading();
+    const data = DB.get();
+    data.questions = backup.questions;
+    data.questionsBackup = null;
+    await DB.save(data);
+    hideLoading();
+    showToast(tt('Questions restored.', 'الأسئلة رجعت.'), 'success');
+    renderBankList();
+};
+
+/* The toolbar shows the two ways back: the in-page undo right after a delete,
+   and the copy the server kept of the last wipe. */
+function renderBankRestoreBar() {
+    const undoBtn = document.getElementById('btn-undo-delete-questions');
+    if (undoBtn) undoBtn.classList.toggle('hidden', !lastBankSnapshot || !Object.keys(lastBankSnapshot).length);
+    const restoreBtn = document.getElementById('btn-restore-questions');
+    if (!restoreBtn) return;
+    let backup = null;
+    try { backup = DB.get()?.questionsBackup || null; } catch (e) { backup = null; }
+    const count = backup && backup.questions ? Object.keys(backup.questions).length : 0;
+    restoreBtn.classList.toggle('hidden', !count);
+    if (count) {
+        const isAr = window.ui?.lang === 'ar';
+        restoreBtn.textContent = isAr ? `استرجاع ${count} سؤال محذوف` : `Restore ${count} deleted questions`;
+    }
+}
+
+/* ========================================
    Question bank filters (search + category)
    ======================================== */
 let bankQuestions = {};
-const bankFilter = { q: '', type: 'all' };
+const bankFilter = { q: '', type: 'all', grade: 'all' };
 // 500 questions rendered at once is a 110,000px page and a slow phone. Show a
 // page at a time and let her ask for more.
 const BANK_PAGE = 50;
@@ -506,6 +778,7 @@ let bankShown = BANK_PAGE;
 
 function bankMatches(q) {
     if (bankFilter.type !== 'all' && q?.type !== bankFilter.type) return false;
+    if (bankFilter.grade !== 'all' && q?.gradeId !== bankFilter.grade) return false;
     const needle = bankFilter.q.trim().toLowerCase();
     if (!needle) return true;
     const hay = [q?.questionText, q?.correctAnswer, ...(q?.options || [])]
@@ -526,6 +799,7 @@ function renderBankCount(shown, total) {
 window.onBankFilter = function () {
     bankFilter.q = document.getElementById('bank-search')?.value || '';
     bankFilter.type = document.getElementById('bank-type')?.value || 'all';
+    bankFilter.grade = document.getElementById('bank-grade')?.value || 'all';
     bankShown = BANK_PAGE;
     renderBankList();
 };
@@ -547,6 +821,7 @@ function renderBankList() {
     const shown = all.filter(([, q]) => bankMatches(q));
 
     renderBankCount(shown.length, all.length);
+    renderBankRestoreBar();
 
     if (!all.length) {
         container.innerHTML = `<p class="text-center text-muted py-40">${window.tt('No questions yet. Add some!', 'مفيش أسئلة لسه. أضف أسئلة.')}</p>`;
@@ -564,7 +839,8 @@ function renderBankList() {
             <div class="question-item">
                 <div class="question-info">
                     <span class="tag type-${q.type}" style="margin-bottom:6px; display:inline-block;">${typeLabel(q.type)}</span>
-                    <strong class="en-text" style="display:block; margin-bottom:4px;">${escapeHTML(q.questionText)}</strong>
+                    ${q.gradeId ? `<span class="tag grade-tag" style="margin-bottom:6px; display:inline-block;">${escapeHTML(window.gradeLabel(q.gradeId) || q.gradeId)}</span>` : ''}
+                    <strong class="en-text" style="display:block; margin-bottom:4px;">${escapeHTML(q.questionText)}${q.type === 'rewrite' && q.rewriteWord ? ` <span class="rw-word">(${escapeHTML(q.rewriteWord)})</span>` : ''}</strong>
                     <div class="en-text" style="font-size:0.8rem; color:var(--text-dim);">
                         <span class="q-mark q-mark-ok">${MARK_OK_SMALL}</span> ${escapeHTML(q.correctAnswer)}
                         ${q.options?.length ? ` · ${fmtCount(q.options.length, 'options', 'خيارات')}` : ''}
@@ -618,7 +894,9 @@ window.openQuestionEditor = function (qid) {
         ['vocabulary', isAr ? 'مفردات' : 'Vocabulary'],
         ['sentence-ordering', isAr ? 'ترتيب الجملة' : 'Sentence order'],
         ['error-correction', isAr ? 'تصحيح الخطأ' : 'Error correction'],
-        ['multiple-choice', isAr ? 'اختيار من متعدد' : 'Multiple choice']
+        ['multiple-choice', isAr ? 'اختيار من متعدد' : 'Multiple choice'],
+        ['word-box', isAr ? 'أكمل النص' : 'Complete the text'],
+        ['rewrite', isAr ? 'إعادة صياغة' : 'Rewrite']
     ];
     const options = Array.isArray(q.options) ? [...q.options] : [];
     while (options.length < 4) options.push('');
@@ -633,8 +911,8 @@ window.openQuestionEditor = function (qid) {
         <button class="btn btn-outline btn-sm" onclick="closeQuestionEditor()">${isAr ? 'إلغاء' : 'Cancel'}</button>
       </div>
       <div class="form-group">
-        <label class="form-label">${isAr ? 'نص السؤال' : 'Question text'}</label>
-        <textarea id="qe-text" class="form-input" rows="2" dir="ltr">${escapeHTML(q.questionText || '')}</textarea>
+        <label class="form-label" id="qe-text-label">${isAr ? 'نص السؤال' : 'Question text'}</label>
+        <textarea id="qe-text" class="form-input" rows="2" dir="ltr" style="text-align:left">${escapeHTML(q.questionText || '')}</textarea>
       </div>
       <div class="row g-3">
         <div class="col-md-6">
@@ -644,20 +922,61 @@ window.openQuestionEditor = function (qid) {
           </select>
         </div>
         <div class="col-md-6">
-          <label class="form-label">${isAr ? 'الإجابة الصحيحة' : 'Correct answer'}</label>
-          <input id="qe-answer" class="form-input" dir="ltr" value="${escapeHTML(q.correctAnswer || '')}">
+          <label class="form-label" id="qe-answer-label">${isAr ? 'الإجابة الصحيحة' : 'Correct answer'}</label>
+          <input id="qe-answer" class="form-input" dir="ltr" style="text-align:left" value="${escapeHTML(q.correctAnswer || '')}">
         </div>
       </div>
-      <div class="row g-3 mt-1">
+      <div id="qe-options" class="row g-3 mt-1">
         ${options.map((opt, i) => `
           <div class="col-md-6">
             <label class="form-label">${isAr ? 'اختيار' : 'Option'} ${i + 1}</label>
             <input id="qe-opt-${i}" class="form-input" dir="ltr" value="${escapeHTML(opt)}">
           </div>`).join('')}
       </div>
+      <div id="qe-rw" class="form-group mt-1 hidden">
+        <label class="form-label">${isAr ? 'الكلمة اللي لازم تتحط في الإجابة' : 'The word the answer must use'}</label>
+        <input id="qe-rw-word" class="form-input" dir="ltr" style="text-align:left" value="${escapeHTML(q.rewriteWord || '')}">
+      </div>
+      <div id="qe-wb" class="row g-3 mt-1 hidden">
+        <div class="col-md-6">
+          <label class="form-label">${isAr ? 'صندوق الكلمات (بينهم فاصلة)' : 'Word box (comma separated)'}</label>
+          <input id="qe-wb-words" class="form-input" dir="ltr" style="text-align:left" value="${escapeHTML((Array.isArray(q.words) ? q.words : []).join(', '))}">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label">${isAr ? 'إجابات الفراغات بالترتيب' : 'Gap answers, in order'}</label>
+          <input id="qe-wb-gaps" class="form-input" dir="ltr" style="text-align:left" value="${escapeHTML((Array.isArray(q.answers) ? q.answers : []).join(', '))}">
+        </div>
+      </div>
       <div id="qe-message" class="form-message"></div>
       <button class="btn btn-primary mt-3" onclick="saveQuestionEdit('${qid}')">${isAr ? 'حفظ التعديل' : 'Save changes'}</button>
     </div>`;
+    /* Each type shows only the boxes it uses, and the two shared boxes say what
+       they mean for it. */
+    const typeSel = document.getElementById('qe-type');
+    const syncEditType = () => {
+        const t = typeSel.value;
+        document.getElementById('qe-options')?.classList.toggle('hidden', t === 'rewrite' || t === 'word-box');
+        document.getElementById('qe-rw')?.classList.toggle('hidden', t !== 'rewrite');
+        document.getElementById('qe-wb')?.classList.toggle('hidden', t !== 'word-box');
+        const textLabel = document.getElementById('qe-text-label');
+        if (textLabel) {
+            textLabel.textContent = t === 'rewrite'
+                ? (isAr ? 'الجملة الأصلية' : 'The original sentence')
+                : (t === 'word-box'
+                    ? (isAr ? 'النص بفراغاته [1] لحد [4]' : 'The text, with gaps [1] to [4]')
+                    : (isAr ? 'نص السؤال' : 'Question text'));
+        }
+        const answerLabel = document.getElementById('qe-answer-label');
+        if (answerLabel) {
+            answerLabel.textContent = t === 'rewrite'
+                ? (isAr ? 'الإجابة الكاملة' : 'The full answer')
+                : (isAr ? 'الإجابة الصحيحة' : 'Correct answer');
+        }
+        const answerBox = document.getElementById('qe-answer');
+        if (answerBox) answerBox.disabled = t === 'word-box';
+    };
+    typeSel.addEventListener('change', syncEditType);
+    syncEditType();
     host.scrollIntoView({ block: 'start', behavior: 'smooth' });
 };
 
@@ -674,19 +993,44 @@ window.saveQuestionEdit = async function (qid) {
     const text = document.getElementById('qe-text').value.trim();
     const type = document.getElementById('qe-type').value;
     const answer = document.getElementById('qe-answer').value.trim();
-    const options = [0, 1, 2, 3].map((i) => document.getElementById(`qe-opt-${i}`).value.trim()).filter(Boolean);
 
     if (!text) return say(isAr ? 'اكتب نص السؤال.' : 'The question text is empty.');
-    if (options.length !== 4 || new Set(options).size !== 4) {
-        return say(isAr ? 'لازم أربع اختيارات مختلفة.' : 'Four different options are required.');
-    }
-    if (!options.includes(answer)) {
-        return say(isAr ? 'الإجابة الصحيحة لازم تكون واحدة من الاختيارات.' : 'The correct answer must be one of the options.');
-    }
 
     const data = DB.get();
     if (!data.questions?.[qid]) return say(isAr ? 'السؤال مش موجود.' : 'Question not found.');
-    data.questions[qid] = { ...data.questions[qid], questionText: text, type, options, correctAnswer: answer };
+    const record = { ...data.questions[qid], questionText: text, type };
+
+    if (type === 'rewrite') {
+        const word = (document.getElementById('qe-rw-word')?.value || '').trim();
+        if (!answer) return say(isAr ? 'اكتب الإجابة الكاملة.' : 'The full answer is empty.');
+        if (!word) return say(isAr ? 'اكتب الكلمة المطلوبة.' : 'The required word is empty.');
+        record.rewriteWord = word;
+        record.correctAnswer = answer;
+        delete record.options;
+    } else if (type === 'word-box') {
+        const words = (document.getElementById('qe-wb-words')?.value || '').split(',').map((w) => w.trim()).filter(Boolean);
+        const gaps = (document.getElementById('qe-wb-gaps')?.value || '').split(',').map((w) => w.trim()).filter(Boolean);
+        if (words.length < 5) return say(isAr ? 'صندوق الكلمات لازم خمس كلمات.' : 'The word box needs five words.');
+        if (gaps.length !== 4) return say(isAr ? 'اكتب الإجابات الأربعة بالترتيب.' : 'Write the four answers, in order.');
+        if (gaps.some((w) => !words.includes(w))) {
+            return say(isAr ? 'كل إجابة لازم تكون من كلمات الصندوق.' : 'Every answer must be one of the word box words.');
+        }
+        record.words = words;
+        record.answers = gaps;
+        record.correctAnswer = gaps.join('|');
+        delete record.options;
+    } else {
+        const options = [0, 1, 2, 3].map((i) => document.getElementById(`qe-opt-${i}`).value.trim()).filter(Boolean);
+        if (options.length !== 4 || new Set(options).size !== 4) {
+            return say(isAr ? 'لازم أربع اختيارات مختلفة.' : 'Four different options are required.');
+        }
+        if (!options.includes(answer)) {
+            return say(isAr ? 'الإجابة الصحيحة لازم تكون واحدة من الاختيارات.' : 'The correct answer must be one of the options.');
+        }
+        record.options = options;
+        record.correctAnswer = answer;
+    }
+    data.questions[qid] = record;
     await DB.save(data);
     closeQuestionEditor();
     showToast(isAr ? 'تم حفظ تعديل السؤال.' : 'Question updated.', 'success');
@@ -1537,7 +1881,7 @@ function renderTeacherWelcome(user) {
 
     const isAr = window.ui?.lang === 'ar';
     const rawName = String(displayName(user, isAr ? 'ar' : 'en') || '').trim();
-    // Drop an honorific so the greeting reads naturally: "Ms Sara Ahmed" -> "Sara Ahmed".
+    // Drop an honorific so the greeting reads naturally: "Ms Jane Doe" -> "Jane Doe".
     const name = rawName.replace(/^(ms|mrs|mr|miss|dr|أ\.?|د\.?)\s+/i, '').trim() || rawName;
     if (!name) {
         host.textContent = '';
@@ -1627,13 +1971,39 @@ async function renderExamPreview() {
                 ${correct ? `<span class="preview-answer-tag">${isAr ? 'الإجابة الصحيحة' : 'Correct answer'}</span>` : ''}
             </li>`;
         }).join('');
+        /* The preview shows each type the way the student meets it, plus the
+           key the teacher needs: a rewrite question reads like the sheet (the
+           sentence, the word in brackets at the end of the line, a line to
+           write on), and a complete-the-text shows its word box and gaps. */
+        let bodyHTML;
+        if (q.type === 'rewrite') {
+            bodyHTML = `
+                <div class="rw-line">
+                    <span class="rw-original">${escapeHTML(q.questionText || '')}</span>
+                    <span class="rw-word">(${escapeHTML(q.rewriteWord || '')})</span>
+                </div>
+                <div class="rw-answer"></div>
+                <div class="preview-key">${isAr ? 'الإجابة الكاملة' : 'Full answer'}:
+                    <span class="en-text">${escapeHTML(q.correctAnswer || '')}</span></div>`;
+        } else if (q.type === 'word-box') {
+            const words = Array.isArray(q.words) ? q.words : [];
+            const gapAnswers = Array.isArray(q.answers) ? q.answers : [];
+            bodyHTML = `
+                <div class="preview-q-text en-text">${escapeHTML(q.questionText || '')}</div>
+                ${words.length ? `<div class="preview-key">${isAr ? 'صندوق الكلمات' : 'Word box'}:
+                    <span class="en-text">${escapeHTML(words.join(', '))}</span></div>` : ''}
+                ${gapAnswers.length ? `<div class="preview-key">${isAr ? 'إجابات الفراغات' : 'Gap answers'}:
+                    <span class="en-text">${escapeHTML(gapAnswers.join(', '))}</span></div>` : ''}`;
+        } else {
+            bodyHTML = `
+                <div class="preview-q-text en-text">${escapeHTML(q.questionText)}</div>
+                <ul class="preview-options">${items}</ul>`;
+        }
         return `<div class="preview-question" data-qid="${q.id}">
             <div class="preview-q-head">
                 <span class="tag type-${q.type}">${typeLabel(q.type)}</span>
                 <span class="preview-q-index">${isAr ? 'س' : 'Q'}${index + 1}</span>
-            </div>
-            <div class="preview-q-text en-text">${escapeHTML(q.questionText)}</div>
-            <ul class="preview-options">${items}</ul>
+            </div>${bodyHTML}
         </div>`;
     }).join('');
 }
@@ -1662,15 +2032,24 @@ function loadExamBuilder() {
                         ${window.gradeOptions(gid, {})}
                     </select>
                 </div>
+                <div class="col-md-4">
+                    <label class="form-label" data-en="Exam type" data-ar="نوع الامتحان">Exam type</label>
+                    <select id="exam-kind-select" class="form-input">
+                        <option value="daily" ${(gradeExam?.kind || 'daily') === 'daily' ? 'selected' : ''}
+                            data-en="Daily exam" data-ar="امتحان يومي">امتحان يومي</option>
+                        <option value="final" ${gradeExam?.kind === 'final' ? 'selected' : ''}
+                            data-en="Final exam" data-ar="امتحان فاينل">امتحان فاينل</option>
+                    </select>
+                </div>
             </div>
             <div class="row g-3 align-items-end mb-4">
                 <div class="col-md-3">
                     <label class="form-label" data-en="Questions per quiz" data-ar="عدد الأسئلة في الامتحان">Questions per quiz</label>
-                    <input type="number" id="quiz-size-input" class="form-input" min="3" max="20" value="${cfg.quizSize || 5}">
+                    <input type="number" id="quiz-size-input" class="form-input" min="1" max="500" step="1" value="${cfg.quizSize || 5}">
                 </div>
                 <div class="col-md-3">
                     <label class="form-label" data-en="Duration (minutes)" data-ar="المدة (بالدقائق)">Duration (minutes)</label>
-                    <input type="number" id="exam-duration-input" class="form-input" min="1" max="180" value="${window.examDurationMinutes(gid) || 5}">
+                    <input type="number" id="exam-duration-input" class="form-input" min="1" max="10080" step="1" value="${window.examDurationMinutes(gid) || 5}">
                 </div>
                 <div class="col-md-3">
                     <button class="btn btn-outline" onclick="saveQuizSize()" style="width:100%;" data-en="Save setup" data-ar="حفظ الإعدادات">Save setup</button>
@@ -1690,6 +2069,9 @@ function loadExamBuilder() {
             <div class="bank-toolbar">
                 <input type="search" id="picker-search" class="form-input" autocomplete="off" oninput="applyPickerFilter()"
                     placeholder="ابحث في نص السؤال أو الإجابة" data-en="Search the question or the answer" data-ar="ابحث في نص السؤال أو الإجابة">
+                <select id="picker-grade" class="form-input" onchange="applyPickerFilter()">
+                    ${window.gradeOptions('', { allLabel: (window.ui?.lang === 'ar' ? 'كل الصفوف' : 'All grades') })}
+                </select>
                 <select id="picker-type" class="form-input" onchange="applyPickerFilter()">
                     <option value="all" data-en="All categories" data-ar="كل التصنيفات">All categories</option>
                     <option value="grammar" data-en="Grammar" data-ar="قواعد">Grammar</option>
@@ -1697,6 +2079,8 @@ function loadExamBuilder() {
                     <option value="sentence-ordering" data-en="Sentence order" data-ar="ترتيب الجملة">Sentence order</option>
                     <option value="error-correction" data-en="Error correction" data-ar="تصحيح الخطأ">Error correction</option>
                     <option value="multiple-choice" data-en="Multiple choice" data-ar="اختيار من متعدد">Multiple choice</option>
+                    <option value="word-box" data-en="Complete the text" data-ar="أكمل النص">Complete the text</option>
+                    <option value="rewrite" data-en="Rewrite" data-ar="إعادة صياغة">Rewrite</option>
                 </select>
                 <span id="picker-count" class="tag"></span>
             </div>
@@ -1708,7 +2092,7 @@ function loadExamBuilder() {
         Object.entries(allQuestions).forEach(([qid, q]) => {
             const checked = selectedIds.includes(qid);
             html += `
-                <div class="question-picker-row ${checked ? 'selected' : ''}" data-qid="${qid}" data-type="${escapeHTML(q.type || '')}"
+                <div class="question-picker-row ${checked ? 'selected' : ''}" data-qid="${qid}" data-type="${escapeHTML(q.type || '')}" data-grade="${escapeHTML(q.gradeId || '')}"
                     data-q="${escapeHTML(`${q.questionText || ''} ${q.correctAnswer || ''} ${(q.options || []).join(' ')}`.toLowerCase())}"
                     onclick="toggleQuestionPick('${qid}', this)">
                     <input type="checkbox" value="${qid}" ${checked ? 'checked' : ''}
@@ -1763,12 +2147,14 @@ function loadExamBuilder() {
 window.applyPickerFilter = function () {
     const needle = (document.getElementById('picker-search')?.value || '').trim().toLowerCase();
     const type = document.getElementById('picker-type')?.value || 'all';
+    const grade = document.getElementById('picker-grade')?.value || 'all';
     const rows = [...document.querySelectorAll('#question-picker .question-picker-row')];
     let shown = 0;
     rows.forEach((row) => {
         const okType = type === 'all' || row.dataset.type === type;
+        const okGrade = grade === 'all' || row.dataset.grade === grade;
         const okText = !needle || (row.dataset.q || '').includes(needle);
-        const visible = okType && okText;
+        const visible = okType && okGrade && okText;
         row.style.display = visible ? '' : 'none';
         if (visible) shown++;
     });
@@ -1814,7 +2200,7 @@ window.publishManualExam = async function () {
     if (checkedIds.length === 0) return showToast(tt('Select at least one question.','اختر سؤالاً واحداً على الأقل.'), 'error');
 
     showLoading();
-    await setDailyExam(checkedIds, examGrade());
+    await setDailyExam(checkedIds, examGrade(), undefined, examKindChoice());
     hideLoading();
 
     loadExamSettings(); // Show ✅ Exam Set in header
@@ -1853,7 +2239,7 @@ window.autoGenerateExam = async function () {
         showToast(`Only ${allIds.length} questions available (requested ${size}). Using all available.`, 'info');
     }
 
-    await setDailyExam(selected, examGrade());
+    await setDailyExam(selected, examGrade(), undefined, examKindChoice());
     hideLoading();
     showToast(tt('Exam generated.', 'تم إنشاء الامتحان.'), 'success');
     loadExamSettings(); // Refresh the pill in header
@@ -1862,10 +2248,10 @@ window.autoGenerateExam = async function () {
 
 window.saveQuizSize = async function () {
     const val = parseInt(document.getElementById('quiz-size-input')?.value);
-    if (!val || val < 3 || val > 20) return showToast(tt('Enter a number between 3 and 20.','اكتب رقماً بين 3 و20.'), 'error');
+    if (!val || val < 1 || val > 500) return showToast(tt('Enter a number of questions between 1 and 500.','اكتب عدد أسئلة بين 1 و500.'), 'error');
     const mins = parseInt(document.getElementById('exam-duration-input')?.value);
-    if (!mins || mins < 1 || mins > 180) {
-        return showToast(tt('Enter a duration between 1 and 180 minutes.', 'اكتب مدة بين دقيقة و180 دقيقة.'), 'error');
+    if (!mins || mins < 1 || mins > 10080) {
+        return showToast(tt('Enter any duration from 1 minute up (up to 10080, a week).', 'اكتب أي مدة من دقيقة لفوق (لحد 10080 دقيقة، أسبوع).'), 'error');
     }
 
     showLoading();
@@ -1898,6 +2284,18 @@ function renderGradeSelects() {
         const cur = add.value || first;
         const html = window.gradeOptions(cur, {});
         if (add.innerHTML !== html) add.innerHTML = html;
+    }
+    const qGrade = document.getElementById('q-grade');
+    if (qGrade) {
+        const cur = qGrade.value || first;
+        const html = window.gradeOptions(cur, {});
+        if (qGrade.innerHTML !== html) qGrade.innerHTML = html;
+    }
+    const bankGrade = document.getElementById('bank-grade');
+    if (bankGrade) {
+        const cur = bankGrade.value || 'all';
+        const html = window.gradeOptions(cur, { allLabel: isAr ? 'كل الصفوف' : 'All grades' });
+        if (bankGrade.innerHTML !== html) bankGrade.innerHTML = html;
     }
     const att = document.getElementById('attendance-grade');
     if (att) {
@@ -2037,6 +2435,12 @@ function loadExamSettings() {
 
 /* The exam builder works on one grade at a time. */
 let examGradeSelection = null;
+/* The kind she picked for this paper. Unset means the ordinary daily exam. */
+function examKindChoice() {
+    const v = document.getElementById('exam-kind-select')?.value;
+    return v === 'final' ? 'final' : 'daily';
+}
+
 function examGrade() {
     const sel = document.getElementById('exam-grade-select');
     const grades = window.getGrades();

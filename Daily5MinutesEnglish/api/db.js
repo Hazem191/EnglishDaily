@@ -41,7 +41,7 @@ async function handler(req, res) {
       }
       // Signed-out visitors get the public leaderboard only.
       if (!session) return res.status(200).json(publicView(data));
-      return res.status(200).json(stripSensitiveFields(data));
+      return res.status(200).json(stripSensitiveFields(data, { keepQuestionsBackup: session.role === 'teacher' }));
     } catch (err) {
       console.error('GET /api/db failed:', err);
       return res.status(500).json({ error: 'Could not read database' });
@@ -60,6 +60,24 @@ async function handler(req, res) {
 
     try {
       const currentState = (await loadDatabase()) || {};
+
+      // A teacher emptying the bank in one go: keep what was there first, so the
+      // wipe can be undone later, from any device or after a reload.
+      const incomingQuestions = inputData && typeof inputData.questions === 'object' ? inputData.questions : null;
+      const storedQuestions = currentState && typeof currentState.questions === 'object' ? currentState.questions : {};
+      if (
+        session.role === 'teacher' &&
+        incomingQuestions &&
+        Object.keys(incomingQuestions).length === 0 &&
+        Object.keys(storedQuestions).length > 0
+      ) {
+        inputData.questionsBackup = {
+          at: Date.now(),
+          count: Object.keys(storedQuestions).length,
+          questions: storedQuestions
+        };
+      }
+
       const merged =
         session.role === 'teacher'
           ? mergeDatabase(currentState, inputData, { role: 'teacher', uid: session.uid })
@@ -70,7 +88,7 @@ async function handler(req, res) {
       return res.status(200).json({
         status: 'success',
         synced_at: Math.floor(Date.now() / 1000),
-        data: stripSensitiveFields(merged)
+        data: stripSensitiveFields(merged, { keepQuestionsBackup: session.role === 'teacher' })
       });
     } catch (err) {
       console.error('POST /api/db failed:', err);

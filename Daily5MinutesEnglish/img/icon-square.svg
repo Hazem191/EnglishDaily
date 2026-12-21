@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="EnglishDaily">
+  <title>EnglishDaily</title>
+  <rect width="64" height="64" fill="#40916c"/>
+  <path d="M32 22.9C27.9 20 23.1 18.7 17.6 18.5v23.1c5.5.2 10.3 1.5 14.4 4.4Z" fill="#f6fbf8"/>
+  <path d="M32 22.9c4.1-2.9 8.9-4.2 14.4-4.4v23.1c-5.5.2-10.3 1.5-14.4 4.4Z" fill="#f6fbf8"/>
+  <path d="M32 23.4v22.1" stroke="#40916c" stroke-width="2.4" stroke-linecap="round"/>
+</svg>
