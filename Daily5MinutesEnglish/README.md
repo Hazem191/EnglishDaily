@@ -26,7 +26,7 @@ itself from `db.json` into `data/db.local.json` and keeps writing there.
 The teacher account comes from `db.json`. To set its password:
 
 ```bash
-node scripts/set-password.js REDACTED "a-new-password"
+node scripts/set-password.js <teacher-email> "<new-password>"
 ```
 
 ## How sign-in works
@@ -83,7 +83,8 @@ npm run test:e2e
 ```
 
 Playwright drives the real server on port 3100 with a throwaway data directory
-(`.test-data`, wiped at the start of every run) and a known teacher password.
+(`.test-data`, wiped at the start of every run) and a throwaway teacher account
+that the suite creates for itself.
 It needs Chrome; on a machine without it run `npx playwright install chromium`
 and set `E2E_BROWSER_CHANNEL=` to use the bundled browser.
 

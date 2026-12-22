@@ -1,7 +1,7 @@
 /**
  * Set a password for an existing account in the seed files.
  *
- *   node scripts/set-password.js REDACTED "new password"
+ *   node scripts/set-password.js <teacher-email> "<new password>"
  *
  * Updates db.json and lib/seed-data.json (the file the serverless API seeds
  * Redis from). If a local development store exists it is updated too.
