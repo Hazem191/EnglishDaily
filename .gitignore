@@ -1,0 +1,12 @@
+# Never publish local tooling state or secrets.
+.vercel/
+.vscode/
+.env
+.env.*
+!.env.example
+
+node_modules/
+data/
+backups/
+*.log
+.DS_Store
