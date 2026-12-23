@@ -236,7 +236,6 @@ const PASSWORD_TOGGLES = (() => {
         btn.innerHTML = visible ? EYE_OFF : EYE;
         const text = label(visible);
         btn.setAttribute('aria-label', text);
-        btn.setAttribute('title', text);
         btn.setAttribute('aria-pressed', visible ? 'true' : 'false');
     }
 

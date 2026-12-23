@@ -1,4 +1,4 @@
-const { mergeDatabase, mergeStudentData, publicView } = require('../lib/db-merge');
+const { mergeDatabase, mergeStudentData, publicView, studentView, DEFAULT_CLASS_CODE } = require('../lib/db-merge');
 const { loadDatabase, saveDatabase } = require('../lib/db-store');
 const { stripSensitiveFields } = require('../lib/sanitize-db');
 const { readSession } = require('../lib/session');
@@ -41,7 +41,12 @@ async function handler(req, res) {
       }
       // Signed-out visitors get the public leaderboard only.
       if (!session) return res.status(200).json(publicView(data));
-      return res.status(200).json(stripSensitiveFields(data, { keepQuestionsBackup: session.role === 'teacher' }));
+      // The teacher owns the store; a student only ever receives their own slice.
+      if (session.role === 'teacher') {
+        if (data?.config && !data.config.classCode) data.config.classCode = DEFAULT_CLASS_CODE;
+        return res.status(200).json(stripSensitiveFields(data, { keepQuestionsBackup: true }));
+      }
+      return res.status(200).json(studentView(data, session.uid));
     } catch (err) {
       console.error('GET /api/db failed:', err);
       return res.status(500).json({ error: 'Could not read database' });
@@ -85,10 +90,16 @@ async function handler(req, res) {
 
       await saveDatabase(merged);
 
+      const view = session.role === 'teacher'
+        ? stripSensitiveFields(merged, { keepQuestionsBackup: true })
+        : studentView(merged, session.uid);
+      if (session.role === 'teacher' && view?.config && !view.config.classCode) {
+        view.config.classCode = DEFAULT_CLASS_CODE;
+      }
       return res.status(200).json({
         status: 'success',
         synced_at: Math.floor(Date.now() / 1000),
-        data: stripSensitiveFields(merged, { keepQuestionsBackup: session.role === 'teacher' })
+        data: view
       });
     } catch (err) {
       console.error('POST /api/db failed:', err);

@@ -25,7 +25,8 @@
                 const res = await fetch('reminders.json', { cache: 'no-cache' });
                 const list = await res.json();
                 cache = Array.isArray(list)
-                    ? list.filter((i) => i && i.text && i.source && i.source.ref)
+                    ? list.filter((i) => i && i.text && i.source && i.source.ref
+                        && (!i.sharh || (i.sharh.text && i.sharh.source && i.sharh.source.ref)))
                         .map((i) => ({ ...i, level: Number(i.level) || 2 }))
                     : [];
             } catch (e) {
@@ -109,6 +110,12 @@
                 </div>
                 <p class="reminder-text" dir="rtl" lang="ar">${item.text}</p>
                 <p class="reminder-source" dir="rtl" lang="ar">${item.source.ref}</p>
+                ${item.sharh && item.sharh.text ? `
+                <div class="reminder-sharh">
+                    <span class="reminder-sharh-label">${isAr ? 'الشرح' : 'Explanation'}</span>
+                    <p class="reminder-sharh-text" dir="rtl" lang="ar">${item.sharh.text}</p>
+                    <p class="reminder-sharh-source" dir="rtl" lang="ar">${item.sharh.source && item.sharh.source.ref ? item.sharh.source.ref : ''}</p>
+                </div>` : ''}
             </div>`;
         const close = host.querySelector('.reminder-close');
         if (close) close.addEventListener('click', () => { host.innerHTML = ''; });

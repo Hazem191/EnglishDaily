@@ -119,7 +119,8 @@ async function initStudentPage(userData) {
     const statsTotal = document.getElementById('stats-total-score');
     const statsCount = document.getElementById('stats-count');
 
-    if (profileName) profileName.value = currentUser.name || '';
+    // The names are filled by renderStudentProfileCard: this field is the
+    // English name, not the primary (Arabic) one.
     if (profileEmail) profileEmail.value = currentUser.email || '';
     if (statsTotal) statsTotal.textContent = currentUser.totalScore || 0;
 
@@ -750,15 +751,12 @@ window.submitQuiz = async function (opts = {}) {
     const finishBtn = document.querySelector('#quiz-area .btn-primary');
     if (finishBtn) { finishBtn.disabled = true; finishBtn.textContent = 'Submitting...'; }
 
-    let score = 0;
-    dailyQuestions.forEach(q => {
-        if (normalizeAns(answers[q.id]) === normalizeAns(q.correctAnswer)) score++;
-    });
-
     const today = getTodayString();
     // Keep the answer sheet with the result: the teacher's review needs to show
     // what the student chose next to the right answer, and the question text is
     // snapshotted so the review survives a later edit of the bank.
+    // The answer key never reaches the browser: the sheet carries only what the
+    // student chose, and the store marks it against the real answers.
     const answerSheet = dailyQuestions.map((q) => {
         const given = (answers[q.id] || '').toString().trim();
         return {
@@ -767,13 +765,11 @@ window.submitQuiz = async function (opts = {}) {
             type: q.type,
             options: Array.isArray(q.options) ? q.options : [],
             chosen: given,
-            correct: q.correctAnswer,
-            words: Array.isArray(q.words) ? q.words : undefined,
-            ok: normalizeAns(given) === normalizeAns(q.correctAnswer)
+            words: Array.isArray(q.words) ? q.words : undefined
         };
     });
     const result = {
-        score,
+        score: 0,
         total: dailyQuestions.length,
         timestamp: Date.now(),
         // The grade the paper belonged to. If she moves the student up a year
@@ -785,15 +781,12 @@ window.submitQuiz = async function (opts = {}) {
         answers: answerSheet
     };
 
-    // The score is already known here, so the result shows at once instead of
-    // waiting on the round trip to the store. The save continues underneath and
-    // its outcome is shown on the card: a failed save is never hidden.
+    // Marking happens on the server, so the card shows a short marking state
+    // and then the real score the store kept. A failed save is never hidden.
     hideLoading();
     window.__quizActive = false;
     quizState = 'results';
-    cachedResults = { score, total: dailyQuestions.length };
-    showResult(score, dailyQuestions.length);
-    setSaveStatus('saving');
+    showMarking();
 
     try {
         const data = DB.get();
@@ -806,8 +799,20 @@ window.submitQuiz = async function (opts = {}) {
 
         const freshStudent = DB.get().users?.students?.[currentUser.id];
         if (freshStudent) currentUser.totalScore = freshStudent.totalScore || 0;
-        setSaveStatus('saved');
         window.__lastResult = result;
+
+        // The store marked the paper: show its score and its per-question marks.
+        const stored = DB.get().dailyResults?.[currentUser.id]?.[today];
+        const graded = stored || result;
+        cachedResults = {
+            score: Number(graded.score) || 0,
+            total: Number(graded.total) || dailyQuestions.length,
+            answers: Array.isArray(graded.answers) ? graded.answers : [],
+            timestamp: graded.timestamp
+        };
+        quizState = 'results';
+        showResult(cachedResults.score, cachedResults.total);
+        setSaveStatus('saved');
 
         // The server keeps the first submission of the day. If another device
         // beat this one, show what was actually stored rather than our copy.
@@ -822,7 +827,7 @@ window.submitQuiz = async function (opts = {}) {
     } catch (e) {
         console.error('Submit error:', e);
         window.__lastResult = result;
-        setSaveStatus('failed');
+        showSubmitFailed();
     }
 };
 
@@ -861,6 +866,17 @@ window.retrySaveResult = async function () {
         if (!synced) throw new Error('not-synced');
         const fresh = DB.get().users?.students?.[currentUser.id];
         if (fresh) currentUser.totalScore = fresh.totalScore || 0;
+        const stored = DB.get().dailyResults?.[currentUser.id]?.[getTodayString()];
+        if (stored) {
+            cachedResults = {
+                score: Number(stored.score) || 0,
+                total: Number(stored.total) || 0,
+                answers: Array.isArray(stored.answers) ? stored.answers : [],
+                timestamp: stored.timestamp
+            };
+            quizState = 'results';
+            showResult(cachedResults.score, cachedResults.total);
+        }
         setSaveStatus('saved');
     } catch (e) {
         setSaveStatus('failed');
@@ -929,6 +945,37 @@ window.printCertificate = function () {
     setTimeout(function () { try { win.print(); } catch (e) {} }, 300);
 };
 
+/* The paper is on its way to be marked: a short, honest state instead of a
+   score the browser cannot work out any more. */
+function showMarking() {
+    const isAr = window.ui?.lang === 'ar';
+    const container = document.getElementById('quiz-area');
+    if (!container) return;
+    container.innerHTML = `
+        <div class="quiz-card text-center fade-in" style="padding:60px 40px;">
+            <div id="save-status" class="save-status is-saving"></div>
+            <h2 class="hero-title mb-2" style="font-size:1.5rem;" data-en="Marking your answers…" data-ar="بنصحّح إجاباتك…">${isAr ? 'بنصحّح إجاباتك…' : 'Marking your answers…'}</h2>
+            <p class="text-muted" data-en="One moment." data-ar="لحظة واحدة.">${isAr ? 'لحظة واحدة.' : 'One moment.'}</p>
+        </div>`;
+    if (window.ui) ui.translate(container);
+}
+
+/* Nothing was marked because nothing reached the store. Say so plainly and
+   offer the retry, rather than showing a score that was never saved. */
+function showSubmitFailed() {
+    const isAr = window.ui?.lang === 'ar';
+    const container = document.getElementById('quiz-area');
+    if (!container) return;
+    container.innerHTML = `
+        <div class="quiz-card text-center fade-in" style="padding:60px 40px;">
+            <div id="save-status" class="save-status is-failed"></div>
+            <h2 class="hero-title mb-2" style="font-size:1.5rem;">${isAr ? 'لسه ما اتسلمتش' : 'Not submitted yet'}</h2>
+            <p class="text-muted mb-4">${isAr ? 'إجاباتك محفوظة على الجهاز ده ولسه ما وصلتش للسيرفر، فمافيش نتيجة تتحسب.' : 'Your answers are saved on this device but never reached the server, so there is no score yet.'}</p>
+            <button class="btn btn-primary" onclick="retrySaveResult()">${isAr ? 'جرّب تاني' : 'Try again'}</button>
+        </div>`;
+    if (window.ui) ui.translate(container);
+}
+
 function showResult(score, total) {
     const pct = Math.round((score / total) * 100);
     const resultKind = window.examKindFor ? window.examKindFor(currentUser?.gradeId) : 'daily';
@@ -964,8 +1011,11 @@ function showResult(score, total) {
             </div>
 
             <div class="quiz-review mb-4" style="text-align:left; max-width:480px; margin:0 auto 32px;">
-                ${dailyQuestions.map((q, i) => {
-        const ok = normalizeAns(answers[q.id]) === normalizeAns(q.correctAnswer);
+                ${(cachedResults?.answers?.length
+            ? cachedResults.answers
+            : (DB.get().dailyResults?.[currentUser?.id]?.[getTodayString()]?.answers || [])).map((a, i) => {
+        const q = { questionText: a.questionText || '' };
+        const ok = a.ok === true;
         return `
                     <div style="display:flex; justify-content:space-between; align-items:center;
                         padding:12px 16px; margin-bottom:10px; border-radius:12px;
@@ -1020,9 +1070,11 @@ function renderStudentProfileCard(user) {
     const host = document.getElementById('student-avatar-preview');
     if (host) host.innerHTML = avatarHTML(user, 96);
     const ar = document.getElementById('profile-name-ar');
-    if (ar) ar.value = user?.nameAr || '';
+    if (ar) ar.value = user?.nameAr || user?.name || '';
+    // The English name is its own field, not a copy of the Arabic one: it is
+    // what the certificate prints, so it stays empty until she fills it in.
     const en = document.getElementById('profile-name');
-    if (en) en.value = user?.nameEn || user?.name || '';
+    if (en) en.value = user?.nameEn || '';
 }
 
 window.changeStudentPhoto = async function (presetUrl) {
@@ -1054,10 +1106,19 @@ window.updateProfile = async function () {
 
     showLoading();
     try {
-        const patch = { nameEn: nameEn || nameAr, nameAr: nameAr || nameEn, name: nameEn || nameAr };
+        // The two names are kept apart: the Arabic one is how she appears in the
+        // app, the English one is what the certificate prints. Either may be
+        // empty, and clearing the English name removes it rather than copying
+        // the Arabic one into it.
+        const patch = {
+            nameAr: nameAr || '',
+            nameEn: nameEn || '',
+            name: nameAr || nameEn || currentUser?.name || ''
+        };
         if (studentPhotoDraft.photo !== undefined) patch.photo = studentPhotoDraft.photo;
         await rtdb.ref(`users/students/${currentUser.id}`).update(patch);
         Object.assign(currentUser, patch);
+        if (!patch.nameEn) delete currentUser.nameEn;
         if (studentPhotoDraft.photo === null) currentUser.photo = null;
         studentPhotoDraft = {};
 

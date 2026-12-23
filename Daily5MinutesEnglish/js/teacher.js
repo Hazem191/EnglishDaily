@@ -1197,6 +1197,7 @@ function bindAddStudentForm() {
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
         const name = document.getElementById('new-student-name')?.value.trim();
+        const nameEn = document.getElementById('new-student-name-en')?.value.trim() || '';
         const email = document.getElementById('new-student-email')?.value.trim();
         const password = document.getElementById('new-student-password')?.value;
         const gradeId = document.getElementById('new-student-grade')?.value || '';
@@ -1210,7 +1211,7 @@ function bindAddStudentForm() {
             const res = await fetch('/api/auth', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ action: 'create-student', name, email, password, gradeId })
+                body: JSON.stringify({ action: 'create-student', name, nameEn, email, password, gradeId })
             });
             const body = await res.json().catch(() => ({}));
             if (!res.ok) {
@@ -2516,3 +2517,52 @@ function escapeHTML(str) {
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
 }
+
+/* ── Class code ────────────────────────────────────────────────────────────
+   The code a student has to type to register. She can read it here and change
+   it whenever the class changes. */
+(function bindClassCode() {
+    function field() { return document.getElementById('class-code-input'); }
+    function message(text, good) {
+        const el = document.getElementById('class-code-message');
+        if (!el) return;
+        el.textContent = text;
+        el.className = 'form-message ' + (good ? 'is-ok' : 'is-error');
+    }
+    function paint() {
+        const el = field();
+        if (!el || document.activeElement === el) return;
+        const d = DB.get();
+        el.value = (d.config && d.config.classCode) || 'ENGLISH-2026';
+    }
+    async function save() {
+        const el = field();
+        if (!el) return;
+        const isAr = window.ui?.lang === 'ar';
+        const code = (el.value || '').trim();
+        if (code.length < 4) {
+            return message(isAr ? 'الكود لازم ٤ حروف على الأقل.' : 'The code needs at least 4 characters.', false);
+        }
+        const data = DB.get();
+        data.config = data.config || {};
+        data.config.classCode = code;
+        const synced = await DB.save(data);
+        if (synced) {
+            el.value = code;
+            message(isAr ? '✓ الكود اتحفظ. الطلاب هيسجلوا بالكود ده.' : '✓ Code saved. Students register with it.', true);
+        } else {
+            message(isAr ? 'تعذر حفظ الكود. حاول تاني.' : 'Could not save the code. Try again.', false);
+        }
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+        paint();
+        const btn = document.getElementById('btn-save-class-code');
+        if (btn) btn.addEventListener('click', save);
+        const el = field();
+        if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+        if (window.DB && DB.listeners && typeof DB.listen === 'function') {
+            try { DB.listen('config', paint); } catch (_) {}
+        }
+        setInterval(paint, 4000);
+    });
+})();

@@ -247,6 +247,19 @@ const DB = {
         const synced = await this.syncWithServer(data);
         if (!synced && !options.silent) {
             const isAr = window.ui?.lang === 'ar';
+            if (this.sessionExpired) {
+                // Saying "check your connection" here sent people looking in the
+                // wrong place: the account is simply signed out, and the same save
+                // works once they sign in again.
+                showToast(
+                    isAr
+                        ? 'انتهت جلستك. سجّل الدخول من جديد ثم أعد المحاولة.'
+                        : 'Your session has ended. Sign in again, then try once more.',
+                    'error'
+                );
+                setTimeout(() => { window.location.href = 'login.html'; }, 1800);
+                return false;
+            }
             showToast(
                 isAr
                     ? 'تعذر الحفظ على السيرفر. تحقق من الإنترنت وحاول مرة أخرى.'
@@ -302,8 +315,12 @@ const DB = {
             if (!response.ok) {
                 this.serverReachable = false;
                 this.lastSyncError = `HTTP ${response.status}`;
+                // 401 means the session cookie is gone or was refused, not a
+                // connection problem: remember it so the caller can say so.
+                this.sessionExpired = response.status === 401;
                 return false;
             }
+            this.sessionExpired = false;
 
             // The server is authoritative: it applies its own merge rules
             // (role gates, first-submit-wins, recomputed totals) and returns

@@ -1331,8 +1331,11 @@ button {
 
 /* The button sits at the leading edge, so the field keeps clear space for it
    on that same side: right in Arabic, left in English. */
-[dir="rtl"] .pass-wrapper .form-input { padding-right: 56px; }
-[dir="ltr"] .pass-wrapper .form-input { padding-left: 56px; }
+/* Reserve the same space on both sides: the reveal button's side follows the
+   document direction while the field's own dir attribute can differ from it.
+   Symmetric padding means the icon can never sit on top of the text, in RTL
+   or LTR, whichever side the button ends up on. */
+.pass-wrapper .form-input { padding-inline: 56px; }
 
 .pass-toggle {
   position: absolute;
@@ -1360,6 +1363,9 @@ button {
   color: var(--primary);
   background: rgba(var(--primary-rgb), 0.12);
 }
+
+[dir="rtl"] .pass-toggle { right: 6px; left: auto; }
+[dir="ltr"] .pass-toggle { left: 6px; right: auto; }
 
 .pass-toggle svg {
   display: block;
@@ -4086,3 +4092,31 @@ body.lang-ar {
   background: rgba(200, 162, 74, 0.16);
 }
 .prep-card .exam-kind-line { text-align: center; }
+
+/* ---------- The explanation under a reminder ---------- */
+.reminder-sharh {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  text-align: right;
+}
+.reminder-sharh-label {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--primary);
+  margin-bottom: 4px;
+}
+.reminder-sharh-text {
+  font-size: 0.92rem;
+  line-height: 1.85;
+  color: var(--text-dim);
+  margin: 0 0 6px;
+}
+.reminder-sharh-source {
+  font-size: 0.75rem;
+  color: var(--text-dim);
+  opacity: 0.85;
+  margin: 0;
+}

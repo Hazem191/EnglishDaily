@@ -1,6 +1,52 @@
 const crypto = require('crypto');
 const { loadDatabase, saveDatabase, readSeed } = require('../lib/db-store');
 const { readSession, setSession, clearSession } = require('../lib/session');
+const { getStore } = require('../lib/db-store');
+const { DEFAULT_CLASS_CODE } = require('../lib/db-merge');
+
+/* ── Login rate limiting ────────────────────────────────────────────────────
+   Eight wrong passwords in a quarter of an hour locks that email for the rest
+   of the window, so a teacher's password cannot be guessed through the login
+   form. Counters live in the same store as the data, so every instance agrees. */
+const MAX_FAILURES = 8;
+const FAILURE_WINDOW_MS = 15 * 60 * 1000;
+
+function failureKey(email) {
+  return `login_failures:${String(email || '').toLowerCase().slice(0, 120)}`;
+}
+
+async function readFailures(email) {
+  try {
+    const store = getStore();
+    if (!store || typeof store.get !== 'function') return null;
+    const rec = await store.get(failureKey(email));
+    if (!rec || typeof rec !== 'object') return null;
+    if (!rec.first || Date.now() - rec.first > FAILURE_WINDOW_MS) return null;
+    return rec;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function recordFailure(email) {
+  try {
+    const store = getStore();
+    if (!store || typeof store.set !== 'function') return;
+    const rec = await readFailures(email);
+    const next = rec
+      ? { count: (Number(rec.count) || 0) + 1, first: rec.first }
+      : { count: 1, first: Date.now() };
+    await store.set(failureKey(email), next);
+  } catch (_) { /* a missing counter must never block a real sign-in */ }
+}
+
+async function clearFailures(email) {
+  try {
+    const store = getStore();
+    if (store && typeof store.del === 'function') await store.del(failureKey(email));
+  } catch (_) { /* ignore */ }
+}
+
 
 function setCors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -54,6 +100,12 @@ async function handleLogin(body, res) {
     return res.status(400).json({ error: 'Email and password required' });
   }
 
+  const failures = await readFailures(email);
+  if (failures && Number(failures.count) >= MAX_FAILURES) {
+    const minutes = Math.max(1, Math.ceil((FAILURE_WINDOW_MS - (Date.now() - failures.first)) / 60000));
+    return res.status(429).json({ error: 'too-many-requests', retryAfterMinutes: minutes });
+  }
+
   const data = await loadDatabase();
   if (!data?.users) {
     return res.status(500).json({ error: 'Database unavailable' });
@@ -61,6 +113,7 @@ async function handleLogin(body, res) {
 
   const match = findUser(data, email);
   if (!match) {
+    await recordFailure(email);
     return res.status(401).json({ error: 'Invalid credentials' });
   }
 
@@ -100,8 +153,10 @@ async function handleLogin(body, res) {
 
   const ok = isHashed(stored) ? stored === hashedInput : stored === password;
   if (!ok) {
+    await recordFailure(email);
     return res.status(401).json({ error: 'Invalid credentials' });
   }
+  await clearFailures(email);
 
   if (!isHashed(stored)) {
     const upgraded = JSON.parse(JSON.stringify(data));
@@ -130,27 +185,36 @@ async function handleRegister(body, res) {
   const password = body.password || '';
 
   if (!name || !email || !password) {
-    return res.status(400).json({ error: 'All fields required' });
+    return res.status(400).json({ error: 'missing-fields', message: 'Name, email and password are all required' });
   }
   if (password.length < 6) {
-    return res.status(400).json({ error: 'Password must be at least 6 characters' });
+    return res.status(400).json({ error: 'weak-password', message: 'Password must be at least 6 characters' });
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return res.status(400).json({ error: 'Enter a valid email address' });
+    return res.status(400).json({ error: 'invalid-email', message: 'Enter a valid email address' });
   }
 
   const data = (await loadDatabase()) || { users: { admins: {}, students: {} }, questions: {}, dailyResults: {}, config: {} };
   data.users = data.users || { admins: {}, students: {} };
   data.users.students = data.users.students || {};
 
+  // Registration needs the class code the teacher can see in her dashboard.
+  data.config = data.config && typeof data.config === 'object' ? data.config : {};
+  if (!data.config.classCode) data.config.classCode = DEFAULT_CLASS_CODE;
+  const expectedCode = String(data.config.classCode || '').trim().toLowerCase();
+  const givenCode = String(body.classCode || '').trim().toLowerCase();
+  if (expectedCode && givenCode !== expectedCode) {
+    return res.status(403).json({ error: 'class-code', message: 'Class code is wrong' });
+  }
+
   if (findUser(data, email)) {
-    return res.status(409).json({ error: 'Email already registered' });
+    return res.status(409).json({ error: 'email-taken', message: 'That email is already registered' });
   }
 
   // A registration the teacher rejected cannot come back with the same email.
   const blocked = Array.isArray(data.blockedStudentEmails) ? data.blockedStudentEmails : [];
   if (blocked.includes(email)) {
-    return res.status(403).json({ error: 'rejected', rejected: true });
+    return res.status(403).json({ error: 'rejected', rejected: true, message: 'This email was rejected by the teacher' });
   }
 
   const uid = 'u-' + crypto.randomBytes(6).toString('hex');

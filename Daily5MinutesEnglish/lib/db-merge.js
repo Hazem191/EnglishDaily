@@ -9,6 +9,134 @@
  *  - anyone   : nothing else. Totals are always recomputed here, never trusted.
  */
 
+
+/* ── Role-scoped reads ──────────────────────────────────────────────────────
+   The store holds the whole class. A browser must only ever receive the slice
+   its own role needs: the teacher gets everything, a student gets their own
+   record, their own results and today's paper with the answers stripped. */
+
+const DEFAULT_CLASS_CODE = 'ENGLISH-2026';
+
+/** The same comparison the marking has always used, now on the server. */
+function normalizeAns(value) {
+  return String(value == null ? '' : value)
+    .toLowerCase()
+    .replace(/[\u2018\u2019\u201B]/g, "'")
+    .replace(/[.,!?;:"'()\[\]\u2014\u2013-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** The class is in Egypt: "today" is the Cairo date, whatever the server clock. */
+function todayString(now = new Date()) {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).format(now);
+  } catch {
+    return now.toISOString().slice(0, 10);
+  }
+}
+
+/* Identical to the browser's seeded shuffle, so the server can work out which
+   paper a grade is sitting today without trusting the client for it. */
+function seededShuffle(array, seed) {
+  const copy = [...array];
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h << 5) - h + seed.charCodeAt(i) | 0;
+  const rand = () => { h ^= h << 13; h ^= h >> 17; h ^= h << 5; return (h >>> 0) / 4294967296; };
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+/** The question ids this grade is sitting today. */
+function paperIdsFor(state, gradeId, today = todayString()) {
+  const cfg = state.config || {};
+  const questions = state.questions || {};
+  const published = gradeId ? cfg.exams?.[gradeId] : null;
+  if (published && published.date === today && Array.isArray(published.questionIds) && published.questionIds.length) {
+    return published.questionIds.filter((id) => questions[id]);
+  }
+  const allIds = Object.keys(questions);
+  if (!allIds.length) return [];
+  const size = cfg.quizSize || 5;
+  const seed = `${today}|${cfg.examSeed || ''}|${gradeId || ''}`;
+  return seededShuffle(allIds, seed).slice(0, Math.min(size, allIds.length));
+}
+
+/**
+ * What a signed-in student may see: their own record, their own results, the
+ * paper in front of them without a single answer key, a minimal teacher card
+ * and the public settings. No other student's email, no question bank.
+ */
+function studentView(state, uid, today = todayString()) {
+  const src = normalise(state);
+  const me = src.users.students[uid];
+  if (!me) {
+    return { users: { admins: {}, students: {} }, questions: {}, dailyResults: {}, config: { grades: src.config?.grades || [] } };
+  }
+  const gradeId = me.gradeId || null;
+  const ids = paperIdsFor(src, gradeId, today);
+
+  const questions = {};
+  for (const id of ids) {
+    const q = src.questions[id];
+    if (!q) continue;
+    const { correctAnswer, ...rest } = q;
+    questions[id] = rest;
+  }
+
+  const students = {};
+  for (const [id, s] of Object.entries(src.users.students)) {
+    students[id] = id === uid
+      ? { ...s, password: undefined }
+      : {
+          id,
+          name: s.name || 'Student',
+          totalScore: s.totalScore || 0,
+          level: s.level || null,
+          status: s.status || 'active'
+        };
+  }
+  delete students[uid].password;
+
+  const teacher = Object.values(src.users.admins)[0];
+  const admins = teacher
+    ? {
+        [teacher.id || 'admin']: {
+          id: teacher.id,
+          name: teacher.name,
+          nameAr: teacher.nameAr,
+          nameEn: teacher.nameEn,
+          photo: teacher.photo,
+          role: 'teacher'
+        }
+      }
+    : {};
+
+  const exams = {};
+  if (gradeId && ids.length) {
+    const published = src.config?.exams?.[gradeId] || {};
+    exams[gradeId] = {
+      date: today,
+      questionIds: ids,
+      durationMinutes: published.durationMinutes || src.config?.examDurationMinutes || 5,
+      kind: published.kind || 'daily'
+    };
+  }
+
+  return {
+    users: { admins, students },
+    questions,
+    dailyResults: { [uid]: src.dailyResults[uid] || {} },
+    config: { ...src.config, exams },
+    studentView: true
+  };
+}
+
 function clone(value) {
   return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 }
@@ -211,22 +339,28 @@ function mergeStudentData(currentState, inputData, actor = {}) {
     for (const [date, res] of Object.entries(incomingResult)) {
       if (!res || typeof res !== 'object') continue;
       if (state.dailyResults[uid][date]) continue; // already submitted today
-      const score = Number(res.score);
-      if (!Number.isFinite(score) || score < 0) continue;
-      // Keep the answer sheet the student submitted: the teacher's per-student
-      // review needs it, and it must survive the server-side merge. Capped and
-      // field-checked so a client cannot push arbitrary data into the store.
+      // The score is never taken from the browser: the sheet it sent is marked
+      // here against the stored answer key, and that is what gets saved.
       const answers = Array.isArray(res.answers)
-        ? res.answers.slice(0, 50).map((a) => ({
-            qid: String(a?.qid || '').slice(0, 40),
-            questionText: String(a?.questionText || '').slice(0, 500),
-            type: String(a?.type || '').slice(0, 40),
-            options: Array.isArray(a?.options) ? a.options.slice(0, 6).map((o) => String(o).slice(0, 200)) : [],
-            chosen: String(a?.chosen || '').slice(0, 200),
-            correct: String(a?.correct || '').slice(0, 200),
-            ok: Boolean(a?.ok)
-          }))
+        ? res.answers.slice(0, 50).map((a) => {
+            const qid = String(a?.qid || '').slice(0, 40);
+            const stored = state.questions?.[qid];
+            const correct = stored && stored.correctAnswer != null ? String(stored.correctAnswer) : '';
+            const chosen = String(a?.chosen || '').slice(0, 200);
+            return {
+              qid,
+              questionText: String(a?.questionText || stored?.questionText || '').slice(0, 500),
+              type: String(a?.type || stored?.type || '').slice(0, 40),
+              options: Array.isArray(a?.options)
+                ? a.options.slice(0, 6).map((o) => String(o).slice(0, 200))
+                : (Array.isArray(stored?.options) ? stored.options.slice(0, 6).map((o) => String(o).slice(0, 200)) : []),
+              chosen,
+              correct,
+              ok: Boolean(correct) && normalizeAns(chosen) === normalizeAns(correct)
+            };
+          })
         : [];
+      const score = answers.filter((a) => a.ok).length;
 
       // Which paper this was. Taken from the exam the teacher published for
       // that grade on that day when the store has it, so the certificate the
@@ -239,7 +373,7 @@ function mergeStudentData(currentState, inputData, actor = {}) {
 
       state.dailyResults[uid][date] = {
         score,
-        total: Number(res.total) || 0,
+        total: answers.length || Number(res.total) || 0,
         timestamp: Number(res.timestamp) || Date.now(),
         kind,
         ...(gid ? { gradeId: gid } : {}),
@@ -280,8 +414,13 @@ module.exports = {
   mergeUserRecord,
   recomputeTotals,
   publicView,
+  studentView,
+  paperIdsFor,
+  normalizeAns,
+  todayString,
   normalise,
-  emptyState
+  emptyState,
+  DEFAULT_CLASS_CODE
 };
 
 // build marker: 1797873321

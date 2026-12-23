@@ -32,11 +32,11 @@
     <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
-    <link rel="stylesheet" href="css/style.css?v=20261221">
-    <script src="js/db-service.js"></script>
-    <script src="js/reminders.js"></script>
-    <script src="js/teacher.js"></script>
-    <script src="js/ui-sync.js" defer></script>
+    <link rel="stylesheet" href="css/style.css?v=20261224">
+    <script src="js/db-service.js?v=20261224"></script>
+    <script src="js/reminders.js?v=20261224"></script>
+    <script src="js/teacher.js?v=20261224"></script>
+    <script src="js/ui-sync.js?v=20261224" defer></script>
 
     <style>
         .question-picker-row {
@@ -330,8 +330,14 @@
                                         placeholder="اسم الطالب" data-en="Student name" data-ar="اسم الطالب">
                                 </div>
                                 <div class="col-md-4">
+                                    <input type="text" id="new-student-name-en" class="form-input" dir="ltr"
+                                        placeholder="الاسم بالإنجليزي (اختياري) — يطلع في الشهادة"
+                                        data-en="English name (optional) — printed on the certificate"
+                                        data-ar="الاسم بالإنجليزي (اختياري) — يطلع في الشهادة">
+                                </div>
+                                <div class="col-md-4">
                                     <input type="email" id="new-student-email" class="form-input" required dir="ltr"
-                                        placeholder="البريد الإلكتروني" data-en="Email address" data-ar="البريد الإلكتروني">
+                                        placeholder="student@example.com" data-en="Email" data-ar="البريد الإلكتروني">
                                 </div>
                                 <div class="col-md-4">
                                     <input type="text" id="new-student-password" class="form-input" required minlength="6" dir="ltr"
@@ -423,12 +429,12 @@
                             <div class="col-md-6">
                                 <label class="form-label" data-en="Arabic name" data-ar="الاسم بالعربي">Arabic name</label>
                                 <input type="text" id="teacher-name-ar" class="form-input" dir="rtl"
-                                    placeholder="مثال: اسم المعلمة" data-en="e.g. اسم المعلمة" data-ar="مثال: اسم المعلمة">
+                                    placeholder="مثال: أ. محمد أحمد" data-en="e.g. Mr Ahmed" data-ar="مثال: أ. محمد أحمد">
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label" data-en="English name" data-ar="الاسم بالإنجليزي">English name</label>
                                 <input type="text" id="teacher-name-en" class="form-input" dir="ltr"
-                                    placeholder="e.g. Jane Doe" data-en="e.g. Jane Doe" data-ar="e.g. Jane Doe">
+                                    placeholder="e.g. Mr Ahmed" data-en="e.g. Mr Ahmed" data-ar="e.g. Mr Ahmed">
                             </div>
                         </div>
                         <button type="button" class="btn btn-primary mt-3" onclick="saveTeacherProfile()"
@@ -476,6 +482,23 @@
                             <div id="cp-message" class="form-message" role="status" aria-live="polite"></div>
                             <button type="submit" class="btn btn-primary mt-3" id="btn-change-password" data-en="Update password" data-ar="تحديث كلمة المرور">Update password</button>
                         </form>
+                    </div>
+
+                    <div class="feature-card mt-4">
+                        <h3 class="mb-2" data-en="Class code" data-ar="كود الفصل">كود الفصل</h3>
+                        <p class="text-muted mb-4" data-en="Students need this code to register. Give it to your class, and change it whenever you like." data-ar="الطلاب محتاجين الكود ده عشان يقدروا يسجلوا. ادهولهم، وغيّره وقت ما تحب.">الطلاب محتاجين الكود ده عشان يقدروا يسجلوا. ادهولهم، وغيّره وقت ما تحب.</p>
+                        <div class="row g-3 align-items-end">
+                            <div class="col-md-6">
+                                <label class="form-label" data-en="Current code" data-ar="الكود الحالي">الكود الحالي</label>
+                                <input type="text" id="class-code-input" class="form-input" dir="ltr" autocapitalize="characters"
+                                    placeholder="ENGLISH-2026" data-en="ENGLISH-2026" data-ar="ENGLISH-2026">
+                            </div>
+                            <div class="col-md-6">
+                                <button type="button" class="btn btn-primary w-100" id="btn-save-class-code"
+                                    data-en="Save the code" data-ar="حفظ الكود">حفظ الكود</button>
+                            </div>
+                        </div>
+                        <div id="class-code-message" class="form-message" role="status" aria-live="polite"></div>
                     </div>
 
                     <div class="feature-card mt-4">

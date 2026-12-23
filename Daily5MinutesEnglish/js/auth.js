@@ -208,7 +208,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (errorEl) errorEl.textContent = window.ui?.lang === 'ar' ? 'اختر صفك الأول.' : 'Choose your grade first.';
                     return;
                 }
-                const response = await serverAuthRequest({ action: 'register', name, email, password, gradeId });
+                const classCode = (document.getElementById('register-class-code')?.value || '').trim();
+                if (!classCode) {
+                    if (errorEl) errorEl.textContent = window.ui?.lang === 'ar' ? 'اكتب كود الفصل اللي معلمتك ادتهولك.' : 'Enter the class code your teacher gave you.';
+                    return;
+                }
+                const response = await serverAuthRequest({ action: 'register', name, email, password, gradeId, classCode });
 
                 if (response.ok) {
                     const user = await response.json();
@@ -221,14 +226,25 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 const errBody = await response.json().catch(() => ({}));
-                if (response.status === 409) {
-                    errorEl.textContent = window.ui?.lang === 'ar'
-                        ? 'البريد الإلكتروني مستخدم بالفعل.'
-                        : (errBody.error || 'Email already in use.');
+                const isAr = window.ui?.lang === 'ar';
+                const say = (ar, en) => { errorEl.textContent = isAr ? ar : en; };
+                const detail = errBody.message || errBody.error || ('HTTP ' + response.status);
+
+                if (response.status === 403 && errBody.error === 'class-code') {
+                    say('كود الفصل غير صحيح. اطلبه من معلمتك واكتبه زي ما هو.',
+                        'That class code is not right. Ask your teacher and copy it exactly.');
+                } else if (response.status === 403 && errBody.rejected) {
+                    say('الإيميل ده اترفض قبل كده. كلّم معلمتك.',
+                        'This email was rejected before. Talk to your teacher.');
+                } else if (response.status === 409) {
+                    say('الإيميل ده متسجل بالفعل. جرّب تسجيل الدخول بدل التسجيل.',
+                        'That email is already registered. Try signing in instead.');
+                } else if (response.status === 400) {
+                    say(detail || 'البيانات ناقصة. راجع الحقول.', detail || 'Some fields are missing.');
+                } else if (response.status === 429) {
+                    say('محاولات كتير. استنى شوية وجرّب تاني.', 'Too many attempts. Wait a moment and try again.');
                 } else {
-                    errorEl.textContent = window.ui?.lang === 'ar'
-                        ? 'فشل إنشاء الحساب على السيرفر. حاول مرة أخرى.'
-                        : (errBody.error || 'Registration failed. Please try again.');
+                    say('حصل خطأ على السيرفر: ' + detail, 'Server error: ' + detail);
                 }
             } catch (error) {
                 console.error('Registration error:', error);

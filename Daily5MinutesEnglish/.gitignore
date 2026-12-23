@@ -6,6 +6,9 @@ node_modules/
 .env.*
 !.env.example
 
+# Vercel CLI
+.vercel/
+
 # OS
 .DS_Store
 Thumbs.db

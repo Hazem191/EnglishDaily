@@ -9,8 +9,24 @@ const crypto = require('crypto');
 const COOKIE_NAME = 'de_session';
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 14; // 14 days
 
+let devSecret = null;
+
+/**
+ * The cookie signing key.
+ *
+ * In production it must come from the environment. With nothing configured the
+ * app still runs, but on a random key for this process only: sessions do not
+ * survive a restart, and - unlike a constant kept in this file - nobody can
+ * read the source and mint their own cookie.
+ */
 function secret() {
-  return process.env.SESSION_SECRET || process.env.API_SECRET || 'daily-english-dev-session-secret';
+  const configured = process.env.SESSION_SECRET || process.env.API_SECRET;
+  if (configured) return configured;
+  if (!devSecret) {
+    devSecret = crypto.randomBytes(32).toString('hex');
+    console.warn('[session] SESSION_SECRET is not set: using a random key for this process only.');
+  }
+  return devSecret;
 }
 
 function b64url(buf) {
